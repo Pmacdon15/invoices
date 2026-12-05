@@ -12,8 +12,12 @@ export default clerkMiddleware(async (auth, req) => {
     return;
   }
 
-  const { userId, has } = await auth();
-  if (!userId || (isStats && !has({ feature: "stats" }))) {
+  const { userId, has, redirectToSignIn } = await auth();
+  // Signed out: send them to sign in, then back to the page they asked for.
+  if (!userId) {
+    return redirectToSignIn({ returnBackUrl: req.url });
+  }
+  if (isStats && !has({ feature: "stats" })) {
     return NextResponse.redirect(new URL("/", req.url));
   }
 });
