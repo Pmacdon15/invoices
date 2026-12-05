@@ -12,6 +12,7 @@ import proxy, { config } from "@/proxy";
 type Auth = () => Promise<{
   userId: string | null;
   has: (check: { feature: string }) => boolean;
+  redirectToSignIn: (opts: { returnBackUrl: string }) => Response;
 }>;
 type Handler = (auth: Auth, req: NextRequest) => Promise<Response | undefined>;
 
@@ -23,12 +24,21 @@ const run = async (
   const has = vi.fn(({ feature }: { feature: string }) =>
     features.includes(feature),
   );
-  const auth = vi.fn(async () => ({ userId, has }));
+  const redirectToSignIn = vi.fn(
+    ({ returnBackUrl }: { returnBackUrl: string }) =>
+      new Response(null, {
+        status: 307,
+        headers: {
+          location: `https://accounts.example.test/sign-in?redirect_url=${encodeURIComponent(returnBackUrl)}`,
+        },
+      }),
+  );
+  const auth = vi.fn(async () => ({ userId, has, redirectToSignIn }));
   const response = await (proxy as unknown as Handler)(
     auth,
     new NextRequest(`https://example.test${path}`),
   );
-  return { auth, has, response };
+  return { auth, has, redirectToSignIn, response };
 };
 
 const signedInPages = [
@@ -63,10 +73,15 @@ describe("proxy", () => {
   it.each([
     ...signedInPages,
     "/stats",
-  ])("sends a signed-out visitor from %s home", async (path) => {
-    const { response } = await run(path, ["stats"], null);
+  ])("sends a signed-out visitor from %s to sign in and back", async (path) => {
+    const { response, redirectToSignIn } = await run(path, ["stats"], null);
+    expect(redirectToSignIn).toHaveBeenCalledWith({
+      returnBackUrl: `https://example.test${path}`,
+    });
     expect(response?.status).toBe(307);
-    expect(response?.headers.get("location")).toBe("https://example.test/");
+    expect(response?.headers.get("location")).toContain(
+      encodeURIComponent(`https://example.test${path}`),
+    );
   });
 
   it.each([
