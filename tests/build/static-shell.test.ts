@@ -12,7 +12,8 @@ import { describe, expect, it } from "vitest";
  *   ◐ Partial  a static HTML shell is prerendered; small holes stream in
  *   ƒ Dynamic  the prerender came out empty, so the server renders it all
  *
- * No page may be ƒ, and the home, plans and legal pages must stay ○.
+ * No page may be ƒ, and the home, plans, legal and AI connector pages must
+ * stay ○.
  */
 
 const ROOT = path.resolve(__dirname, "../..");
@@ -95,6 +96,7 @@ describe.skipIf(!built && !process.env.REQUIRE_BUILD)(
         "/plans",
         "/privacy",
         "/terms",
+        "/mcp",
       ]) {
         expect(pages).toContain(route);
       }
@@ -135,7 +137,7 @@ describe.skipIf(!built && !process.env.REQUIRE_BUILD)(
     });
 
     it("keeps the public pages fully static", () => {
-      for (const route of ["/", "/plans", "/privacy", "/terms"]) {
+      for (const route of ["/", "/plans", "/privacy", "/terms", "/mcp"]) {
         expect(symbolFor(route, manifest.routes[route]), route).toBe("○");
       }
     });

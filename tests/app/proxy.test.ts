@@ -89,6 +89,7 @@ describe("proxy", () => {
     "/plans",
     "/privacy",
     "/terms",
+    "/mcp",
     "/api/customers/search",
   ])("leaves %s alone without checking auth", async (path) => {
     const { response, auth } = await run(path);
