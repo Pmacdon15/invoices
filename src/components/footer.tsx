@@ -30,6 +30,12 @@ export function Footer() {
               >
                 Privacy
               </Link>
+              <Link
+                href="/mcp"
+                className="hover:text-sidebar-foreground transition-colors"
+              >
+                AI connector
+              </Link>
             </div>
 
             <div className="flex items-center gap-4 border-l pl-6 border-sidebar-foreground/20">

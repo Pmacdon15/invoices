@@ -33,6 +33,7 @@ describe("route discovery", () => {
       "src/app/plans/page.tsx",
       "src/app/privacy/page.tsx",
       "src/app/terms/page.tsx",
+      "src/app/mcp/page.tsx",
     ]) {
       expect(pages).toContain(page);
     }

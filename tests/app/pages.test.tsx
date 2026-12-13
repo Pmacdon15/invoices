@@ -110,6 +110,7 @@ import CustomersPage from "@/app/customers/page";
 import InvoicePage from "@/app/invoices/[id]/page";
 import NewInvoicePage from "@/app/invoices/new/page";
 import InvoicesPage from "@/app/invoices/page";
+import McpPage, { metadata as mcpMetadata } from "@/app/mcp/page";
 import Home from "@/app/page";
 import PlansPage from "@/app/plans/page";
 import PrivacyPage from "@/app/privacy/page";
@@ -380,6 +381,31 @@ describe("static pages", () => {
     expect(
       screen.getByRole("heading", { level: 1, name: "Terms of Service" }),
     ).toBeInTheDocument();
+  });
+
+  it("AI connector page explains how to connect the MCP server", () => {
+    render(<McpPage />);
+    expect(
+      screen.getByRole("heading", {
+        level: 1,
+        name: "Connect InvoicePro to your AI assistant",
+      }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText("https://www.invoicepro.patmac.ca/api/mcp"),
+    ).toBeInTheDocument();
+    expect(screen.getByText("Get stats")).toBeInTheDocument();
+    expect(screen.getByText("Email an invoice")).toBeInTheDocument();
+    expect(
+      screen.getByRole("link", { name: "Privacy Policy" }),
+    ).toHaveAttribute("href", "/privacy");
+    expect(
+      screen.getByRole("link", { name: "Terms of Service" }),
+    ).toHaveAttribute("href", "/terms");
+    expect(
+      screen.getByRole("link", { name: "patrick@patmac.ca" }),
+    ).toHaveAttribute("href", "mailto:patrick@patmac.ca");
+    expect(mcpMetadata.title).toBe("AI connector (MCP) - InvoicePro");
   });
 });
 
