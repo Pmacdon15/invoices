@@ -1,6 +1,7 @@
 import type { AuthInfo, McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
 import { cardToolMeta, registerInvoiceCard } from "@/mcp/apps";
+import { PATMAC_ICONS } from "@/mcp/brand-icon";
 import {
   type CallerContext,
   callerFrom,
@@ -73,13 +74,7 @@ export const SERVER_INFO = {
   title: "InvoicePro",
   version: "1.0.0",
   websiteUrl: APP_ORIGIN,
-  icons: [
-    {
-      src: `${APP_ORIGIN}/favicon.ico`,
-      mimeType: "image/x-icon",
-      sizes: ["48x48"],
-    },
-  ],
+  icons: PATMAC_ICONS,
 };
 
 export const SERVER_OPTIONS = {

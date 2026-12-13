@@ -90,6 +90,13 @@ beforeEach(() => {
 describe("server", () => {
   it("advertises its name and that its lists never change", () => {
     expect(SERVER_INFO.name).toBe("invoicepro");
+    expect(SERVER_INFO.icons).toEqual([
+      {
+        src: "https://www.patmac.ca/favicon.ico",
+        mimeType: "image/x-icon",
+        sizes: ["128x128"],
+      },
+    ]);
     expect(SERVER_OPTIONS.capabilities.tools.listChanged).toBe(false);
   });
 

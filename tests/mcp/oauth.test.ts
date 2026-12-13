@@ -76,6 +76,7 @@ describe("protected resource metadata", () => {
       authorization_servers: [ISSUER],
       resource_name: "InvoicePro",
       scopes_supported: ["profile", "email", "offline_access"],
+      logo_uri: "https://www.patmac.ca/favicon.ico",
     });
   });
 
