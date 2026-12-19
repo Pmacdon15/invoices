@@ -25,8 +25,8 @@ vi.mock("@clerk/nextjs", () => ({
   useOrganization: () => ({ organization: clerk.organization }),
 }));
 vi.mock("next/image", () => ({
-  // biome-ignore lint/performance/noImgElement: stand-in for next/image
   default: ({ src, alt }: { src: string; alt: string }) => (
+    // biome-ignore lint/performance/noImgElement: stand-in for next/image
     <img src={src} alt={alt} />
   ),
 }));
