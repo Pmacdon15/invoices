@@ -33,7 +33,10 @@ vi.mock("@/dal/org-settings", () => ({
   updateInvoicePrefixDal: mocks.updateInvoicePrefixDal,
 }));
 vi.mock("next/cache", () => ({ revalidateTag: mocks.revalidateTag }));
-vi.mock("node:dns/promises", () => ({ lookup: mocks.lookup }));
+vi.mock("node:dns/promises", () => ({
+  default: { lookup: mocks.lookup },
+  lookup: mocks.lookup,
+}));
 
 import {
   getOrganizationTool,

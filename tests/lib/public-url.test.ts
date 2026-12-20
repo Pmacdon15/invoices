@@ -1,7 +1,10 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({ lookup: vi.fn() }));
-vi.mock("node:dns/promises", () => ({ lookup: mocks.lookup }));
+vi.mock("node:dns/promises", () => ({
+  default: { lookup: mocks.lookup },
+  lookup: mocks.lookup,
+}));
 
 import { isNonPublicAddress, unsafeUrlReason } from "@/lib/public-url";
 
