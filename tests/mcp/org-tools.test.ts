@@ -11,6 +11,7 @@ const mocks = vi.hoisted(() => ({
   updateInvoicePrefixDal: vi.fn(),
   getOverdueStatsDal: vi.fn(),
   revalidateTag: vi.fn(),
+  lookup: vi.fn(),
 }));
 
 vi.mock("@clerk/nextjs/server", () => ({
@@ -32,6 +33,7 @@ vi.mock("@/dal/org-settings", () => ({
   updateInvoicePrefixDal: mocks.updateInvoicePrefixDal,
 }));
 vi.mock("next/cache", () => ({ revalidateTag: mocks.revalidateTag }));
+vi.mock("node:dns/promises", () => ({ lookup: mocks.lookup }));
 
 import {
   getOrganizationTool,
@@ -188,6 +190,7 @@ describe("manage_logo", () => {
       name: "Pat's Plumbing",
       imageUrl: "https://img.clerk.com/new.png",
     });
+    mocks.lookup.mockResolvedValue([{ address: "93.184.216.34", family: 4 }]);
   });
 
   it("is for admins only", async () => {
@@ -254,12 +257,93 @@ describe("manage_logo", () => {
       action: "set",
       image_url: "https://example.test/logo.webp",
     });
-    expect(mocks.updateLogo.mock.calls[0][1].file.type).toBe("image/webp");
+    const params = mocks.updateLogo.mock.calls[0][1];
+    expect(params.file.type).toBe("image/webp");
+    const bytes = new Uint8Array(await params.file.arrayBuffer());
+    expect([...bytes]).toEqual([1, 2, 3]);
+    expect(fetchMock).toHaveBeenCalledWith(
+      new URL("https://example.test/logo.webp"),
+      expect.objectContaining({ redirect: "manual" }),
+    );
+  });
+
+  it("follows a redirect, checking where it goes first", async () => {
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(
+        new Response(null, { status: 302, headers: { location: "/real" } }),
+      )
+      .mockResolvedValueOnce(
+        new Response(new Uint8Array([4]), {
+          headers: { "content-type": "image/png" },
+        }),
+      );
+    vi.stubGlobal("fetch", fetchMock);
+    await manageLogoTool(ctx, {
+      action: "set",
+      image_url: "https://example.test/logo",
+    });
+    expect(String(fetchMock.mock.calls[1][0])).toBe(
+      "https://example.test/real",
+    );
+    expect(mocks.lookup).toHaveBeenCalledTimes(2);
+    expect(mocks.updateLogo).toHaveBeenCalledOnce();
+  });
+
+  it("refuses a redirect to a non-public address", async () => {
+    const fetchMock = vi.fn(
+      async () =>
+        new Response(null, {
+          status: 301,
+          headers: { location: "https://169.254.169.254/latest" },
+        }),
+    );
+    vi.stubGlobal("fetch", fetchMock);
+    const result = await manageLogoTool(ctx, {
+      action: "set",
+      image_url: "https://example.test/logo",
+    });
+    expect(result.summary).toBe(
+      "image_url must point to a public internet address.",
+    );
+    expect(fetchMock).toHaveBeenCalledOnce();
+    expect(mocks.updateLogo).not.toHaveBeenCalled();
+  });
+
+  it("refuses a host that resolves to a private address", async () => {
+    mocks.lookup.mockResolvedValue([{ address: "10.0.0.5", family: 4 }]);
+    const fetchMock = vi.fn();
+    vi.stubGlobal("fetch", fetchMock);
+    const result = await manageLogoTool(ctx, {
+      action: "set",
+      image_url: "https://internal.example.test/logo.png",
+    });
+    expect(result.summary).toContain("public internet address");
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("stops after too many redirects", async () => {
+    const fetchMock = vi.fn(
+      async () =>
+        new Response(null, { status: 302, headers: { location: "/again" } }),
+    );
+    vi.stubGlobal("fetch", fetchMock);
+    const result = await manageLogoTool(ctx, {
+      action: "set",
+      image_url: "https://example.test/logo",
+    });
+    expect(result.summary).toBe("image_url redirects too many times.");
+    expect(fetchMock).toHaveBeenCalledTimes(4);
+    expect(mocks.updateLogo).not.toHaveBeenCalled();
   });
 
   it.each([
     ["not a url", undefined, "isn't a valid URL"],
     ["http://example.test/a.png", undefined, "must start with https://"],
+    ["https://u:p@example.test/a.png", undefined, "user name or password"],
+    ["https://example.test:8443/a.png", undefined, "standard https port"],
+    ["https://127.0.0.1/a.png", undefined, "public internet address"],
+    ["https://example.test/a", new Response(null, { status: 304 }), "HTTP 304"],
     ["https://example.test/a", new Response("x", { status: 404 }), "HTTP 404"],
     [
       "https://example.test/a",
@@ -277,6 +361,21 @@ describe("manage_logo", () => {
         headers: { "content-type": "image/png" },
       }),
       "over 10 MB",
+    ],
+    [
+      "https://example.test/a",
+      new Response(new Uint8Array([1]), {
+        headers: {
+          "content-type": "image/png",
+          "content-length": String(10 * 1024 * 1024 + 1),
+        },
+      }),
+      "over 10 MB",
+    ],
+    [
+      "https://example.test/a",
+      new Response(null, { headers: { "content-type": "image/png" } }),
+      "The image is empty.",
     ],
     ["https://example.test/a", "throw", "Couldn't download the image."],
   ])("refuses image_url %s (%#)", async (url, response, text) => {

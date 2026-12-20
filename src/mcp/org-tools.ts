@@ -3,6 +3,7 @@ import { z } from "zod";
 import { getOrgSettingsDal, updateInvoicePrefixDal } from "@/dal/org-settings";
 import { getOverdueStatsDal, getStatsDal } from "@/dal/stats";
 import { formatInvoiceNumber } from "@/lib/invoice-number";
+import { unsafeUrlReason } from "@/lib/public-url";
 import type { CallerContext, McpCaller } from "@/mcp/caller";
 import { listCallerOrgs } from "@/mcp/caller";
 import { orgIdField } from "@/mcp/catalog-tools";
@@ -132,6 +133,56 @@ export const manageLogoInputSchema = z.object({
     ),
 });
 
+/** Redirects followed for image_url, each one checked like the first URL. */
+const MAX_LOGO_REDIRECTS = 3;
+
+/**
+ * Fetches a public https URL, following redirects by hand so every hop is
+ * checked with {@link unsafeUrlReason} before it is requested.
+ */
+async function fetchPublicUrl(start: URL): Promise<Response | string> {
+  let url = start;
+  for (let hop = 0; hop <= MAX_LOGO_REDIRECTS; hop++) {
+    const unsafe = await unsafeUrlReason(url);
+    if (unsafe) return `image_url ${unsafe}.`;
+    const res = await fetch(url, {
+      signal: AbortSignal.timeout(10_000),
+      redirect: "manual",
+    });
+    const location = res.headers.get("location");
+    if (res.status < 300 || res.status >= 400 || !location) return res;
+    url = new URL(location, url);
+  }
+  return "image_url redirects too many times.";
+}
+
+/** The body, or null as soon as it passes `max` bytes (it stops reading). */
+async function readUpTo(
+  body: ReadableStream<Uint8Array>,
+  max: number,
+): Promise<Uint8Array<ArrayBuffer> | null> {
+  const reader = body.getReader();
+  const chunks: Uint8Array[] = [];
+  let size = 0;
+  let next = await reader.read();
+  while (!next.done) {
+    size += next.value.byteLength;
+    if (size > max) {
+      await reader.cancel();
+      return null;
+    }
+    chunks.push(next.value);
+    next = await reader.read();
+  }
+  const bytes = new Uint8Array(size);
+  let offset = 0;
+  for (const chunk of chunks) {
+    bytes.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  return bytes;
+}
+
 async function logoFromUrl(raw: string): Promise<Blob | string> {
   let url: URL;
   try {
@@ -139,19 +190,20 @@ async function logoFromUrl(raw: string): Promise<Blob | string> {
   } catch {
     return "image_url isn't a valid URL.";
   }
-  if (url.protocol !== "https:") return "image_url must start with https://.";
   try {
-    const res = await fetch(url, {
-      signal: AbortSignal.timeout(10_000),
-      redirect: "follow",
-    });
+    const res = await fetchPublicUrl(url);
+    if (typeof res === "string") return res;
     if (!res.ok) return `Couldn't download the image (HTTP ${res.status}).`;
     const type = res.headers.get("content-type")?.split(";")[0]?.trim() ?? "";
     if (!LOGO_TYPES.includes(type)) {
       return "That URL isn't a PNG, JPEG, GIF or WebP image.";
     }
-    const bytes = await res.arrayBuffer();
-    if (bytes.byteLength > MAX_LOGO_BYTES) return "The image is over 10 MB.";
+    if (Number(res.headers.get("content-length")) > MAX_LOGO_BYTES) {
+      return "The image is over 10 MB.";
+    }
+    if (!res.body) return "The image is empty.";
+    const bytes = await readUpTo(res.body, MAX_LOGO_BYTES);
+    if (!bytes) return "The image is over 10 MB.";
     return new Blob([bytes], { type });
   } catch {
     return "Couldn't download the image.";
