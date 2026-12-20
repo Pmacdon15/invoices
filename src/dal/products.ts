@@ -101,7 +101,7 @@ export async function createProductDal(
   }
 
   try {
-    const product = await createProductDb(input, orgId);
+    const product = await createProductDb(validation.data, orgId);
     return okAsync(product);
   } catch (e: unknown) {
     console.error("Database Insert Error:", e);

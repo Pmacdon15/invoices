@@ -113,6 +113,16 @@ describe("createProductDal", () => {
     expect(mocks.getProductCount).toHaveBeenCalledWith("org_1");
   });
 
+  it("stores the validated values, not the raw input", async () => {
+    signIn(["create_up_to_5_products"]);
+    mocks.getProductCount.mockResolvedValue(0);
+    mocks.createProductDb.mockResolvedValue({ id: ID, ...input });
+
+    await createProductDal({ ...input, price: "12.50" as unknown as number });
+
+    expect(mocks.createProductDb).toHaveBeenCalledWith(input, "org_1");
+  });
+
   it("refuses a caller with no org", async () => {
     signIn([], null);
     const result = await createProductDal(input);
