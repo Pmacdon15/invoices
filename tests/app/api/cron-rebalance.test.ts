@@ -40,6 +40,15 @@ describe("GET /api/cron/rebalance", () => {
     expect((await call("s3cret")).status).toBe(401);
   });
 
+  it("rejects everything when CRON_SECRET isn't set", async () => {
+    vi.stubEnv("CRON_SECRET", undefined);
+    expect((await call("Bearer undefined")).status).toBe(401);
+    expect((await call("Bearer ")).status).toBe(401);
+    vi.stubEnv("CRON_SECRET", "");
+    expect((await call("Bearer ")).status).toBe(401);
+    expect(db.getAllOrgIds).not.toHaveBeenCalled();
+  });
+
   it("rebalances every organization in turn", async () => {
     db.getAllOrgIds.mockResolvedValue([
       { org_id: "org_a" },
@@ -60,7 +69,7 @@ describe("GET /api/cron/rebalance", () => {
     expect(db.rebalanceOrgItems).not.toHaveBeenCalled();
   });
 
-  it("returns a 500 when a rebalance fails", async () => {
+  it("returns a 500 with no error details on failure", async () => {
     db.getAllOrgIds.mockResolvedValue([{ org_id: "org_a" }]);
     db.rebalanceOrgItems.mockRejectedValue(new Error("db down"));
 
@@ -68,7 +77,7 @@ describe("GET /api/cron/rebalance", () => {
     expect(res.status).toBe(500);
     expect(await res.json()).toEqual({
       success: false,
-      error: "Error: db down",
+      error: "Rebalance failed",
     });
     expect(console.error).toHaveBeenCalled();
   });

@@ -1,9 +1,13 @@
 import { NextResponse } from "next/server";
 import { getAllOrgIds, rebalanceOrgItems } from "@/db/utils";
+import { secretMatches } from "@/lib/secrets";
 
 export async function GET(req: Request) {
-  const authHeader = req.headers.get("authorization");
-  if (authHeader !== `Bearer ${process.env.CRON_SECRET}`) {
+  // Vercel Cron sends `Authorization: Bearer $CRON_SECRET`. With no secret
+  // configured, nothing is accepted.
+  const secret = process.env.CRON_SECRET;
+  const expected = secret ? `Bearer ${secret}` : undefined;
+  if (!secretMatches(req.headers.get("authorization"), expected)) {
     return new Response("Unauthorized", { status: 401 });
   }
 
@@ -19,9 +23,10 @@ export async function GET(req: Request) {
 
     return NextResponse.json({ success: true, processed: orgs.length });
   } catch (error) {
+    // The details stay in the server log, out of the response.
     console.error("Cron Rebalance Error:", error);
     return NextResponse.json(
-      { success: false, error: String(error) },
+      { success: false, error: "Rebalance failed" },
       { status: 500 },
     );
   }
