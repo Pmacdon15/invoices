@@ -5,6 +5,7 @@ import {
   SignInButton,
   SignOutButton,
   SignUpButton,
+  UNSAFE_PortalProvider,
   UserButton,
   useAuth,
 } from "@clerk/nextjs";
@@ -17,10 +18,20 @@ import { Button } from "@/components/ui/button";
 import {
   Sheet,
   SheetContent,
+  SheetDescription,
   SheetHeader,
   SheetTitle,
   SheetTrigger,
 } from "@/components/ui/sheet";
+
+const CLERK_PORTAL_SELECTOR =
+  ".cl-rootBox, .cl-popoverBox, .cl-modalBackdrop, .cl-portal";
+
+function isInsideClerkPortal(target: EventTarget | null): boolean {
+  return (
+    target instanceof Element && Boolean(target.closest(CLERK_PORTAL_SELECTOR))
+  );
+}
 
 const navItems = [
   { title: "Home", href: "/" },
@@ -33,6 +44,12 @@ const navItems = [
 
 export function Navbar() {
   const [isOpen, setIsOpen] = React.useState(false);
+  const [sheetContainer, setSheetContainer] =
+    React.useState<HTMLDivElement | null>(null);
+  const getPortalContainer = React.useCallback(
+    () => sheetContainer,
+    [sheetContainer],
+  );
   const { has } = useAuth();
 
   const hasStats = has ? has({ feature: "stats" }) : false;
@@ -88,7 +105,7 @@ export function Navbar() {
 
         {/* Mobile Navigation */}
         <div className="flex items-center md:hidden">
-          <Sheet open={isOpen} onOpenChange={setIsOpen} modal={false}>
+          <Sheet open={isOpen} onOpenChange={setIsOpen}>
             <SheetTrigger asChild>
               <Button
                 variant="ghost"
@@ -98,40 +115,62 @@ export function Navbar() {
                 <span className="sr-only">Toggle menu</span>
               </Button>
             </SheetTrigger>
-            <SheetContent className="pl-4">
-              <SheetHeader>
-                <SheetTitle className="flex items-center gap-2">
-                  <ReceiptText className="h-5 w-5" />
-                  InvoicePro
-                </SheetTitle>
-              </SheetHeader>
-              <nav className="flex flex-col gap-4">
-                <Show when={"signed-in"}>
-                  <OrganizationSwitcher />
-                </Show>
-                {filteredNavItems.map((item) => (
-                  <Link
-                    key={item.title}
-                    href={item.href as Route}
-                    className="text-lg font-medium hover:text-primary transition-colors"
-                    onClick={() => setIsOpen(false)}
-                  >
-                    {item.title}
-                  </Link>
-                ))}
-                <hr className="my-2" />
-                <Show when={"signed-out"}>
-                  <SignInButton>
-                    <Button>Sign in</Button>
-                  </SignInButton>
-                  <SignUpButton />
-                </Show>
-                <Show when={"signed-in"}>
-                  <div className="flex items-center gap-4">
-                    <SignOutButton />
-                  </div>
-                </Show>
-              </nav>
+            <SheetContent
+              ref={setSheetContainer}
+              className="pl-4"
+              onInteractOutside={(event) => {
+                if (isInsideClerkPortal(event.target)) {
+                  event.preventDefault();
+                }
+              }}
+              onEscapeKeyDown={(event) => {
+                if (
+                  sheetContainer?.querySelector(
+                    ".cl-popoverBox, .cl-modalBackdrop",
+                  )
+                ) {
+                  event.preventDefault();
+                }
+              }}
+            >
+              <UNSAFE_PortalProvider getContainer={getPortalContainer}>
+                <SheetHeader>
+                  <SheetTitle className="flex items-center gap-2">
+                    <ReceiptText className="h-5 w-5" />
+                    InvoicePro
+                  </SheetTitle>
+                  <SheetDescription className="sr-only">
+                    Navigation menu
+                  </SheetDescription>
+                </SheetHeader>
+                <nav className="flex flex-col gap-4">
+                  <Show when={"signed-in"}>
+                    <OrganizationSwitcher />
+                  </Show>
+                  {filteredNavItems.map((item) => (
+                    <Link
+                      key={item.title}
+                      href={item.href as Route}
+                      className="text-lg font-medium hover:text-primary transition-colors"
+                      onClick={() => setIsOpen(false)}
+                    >
+                      {item.title}
+                    </Link>
+                  ))}
+                  <hr className="my-2" />
+                  <Show when={"signed-out"}>
+                    <SignInButton>
+                      <Button>Sign in</Button>
+                    </SignInButton>
+                    <SignUpButton />
+                  </Show>
+                  <Show when={"signed-in"}>
+                    <div className="flex items-center gap-4">
+                      <SignOutButton />
+                    </div>
+                  </Show>
+                </nav>
+              </UNSAFE_PortalProvider>
             </SheetContent>
           </Sheet>
         </div>

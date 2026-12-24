@@ -1,15 +1,74 @@
 import "./helpers/dom";
 import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import type { ReactNode } from "react";
+import {
+  createContext,
+  type ReactNode,
+  useContext,
+  useEffect,
+  useRef,
+  useState,
+} from "react";
+import { createPortal } from "react-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-const { auth } = vi.hoisted(() => ({
+const { auth, onOrgSelect } = vi.hoisted(() => ({
   auth: {
     signedIn: false,
     has: undefined as undefined | ((p: { feature: string }) => boolean),
   },
+  onOrgSelect: vi.fn(),
 }));
+
+const PortalRootContext = createContext<(() => HTMLElement | null) | null>(
+  null,
+);
+
+function MockOrganizationSwitcher() {
+  const [open, setOpen] = useState(false);
+  const getContainer = useContext(PortalRootContext);
+  const popoverRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!open) return;
+    popoverRef.current?.focus();
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setOpen(false);
+    };
+    document.addEventListener("keydown", handleKeyDown);
+    return () => document.removeEventListener("keydown", handleKeyDown);
+  }, [open]);
+
+  const portalTarget = getContainer?.() ?? document.body;
+
+  return (
+    <div data-testid="org-switcher">
+      <button type="button" onClick={() => setOpen((prev) => !prev)}>
+        Switch organization
+      </button>
+      {open &&
+        createPortal(
+          <div
+            ref={popoverRef}
+            tabIndex={-1}
+            className="cl-popoverBox cl-organizationSwitcherPopoverCard"
+            data-testid="org-switcher-popover"
+          >
+            <button
+              type="button"
+              onClick={() => {
+                onOrgSelect("org_acme");
+                setOpen(false);
+              }}
+            >
+              Acme Corp
+            </button>
+          </div>,
+          portalTarget,
+        )}
+    </div>
+  );
+}
 
 vi.mock("@clerk/themes", () => ({ dark: {} }));
 vi.mock("@clerk/nextjs", () => ({
@@ -20,7 +79,18 @@ vi.mock("@clerk/nextjs", () => ({
   SignUpButton: () => <button type="button">Sign up</button>,
   SignOutButton: () => <button type="button">Sign out</button>,
   UserButton: () => <div data-testid="user-button" />,
-  OrganizationSwitcher: () => <div data-testid="org-switcher" />,
+  OrganizationSwitcher: MockOrganizationSwitcher,
+  UNSAFE_PortalProvider: ({
+    children,
+    getContainer,
+  }: {
+    children: ReactNode;
+    getContainer: () => HTMLElement | null;
+  }) => (
+    <PortalRootContext.Provider value={getContainer}>
+      {children}
+    </PortalRootContext.Provider>
+  ),
 }));
 
 import { Navbar } from "@/components/navbar";
@@ -31,6 +101,7 @@ describe("Navbar", () => {
   beforeEach(() => {
     auth.signedIn = false;
     auth.has = undefined;
+    onOrgSelect.mockReset();
   });
 
   it("links home and hides Stats while auth is loading", () => {
@@ -97,6 +168,48 @@ describe("Navbar", () => {
     ).toBeInTheDocument();
     expect(within(sheet).getByTestId("org-switcher")).toBeInTheDocument();
     await userEvent.click(within(sheet).getByRole("link", { name: "Plans" }));
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  });
+
+  it("portals the mobile org switcher popover inside the menu so selecting an org does not close the menu", async () => {
+    auth.signedIn = true;
+    render(<Navbar />);
+    await userEvent.click(screen.getByRole("button", { name: "Toggle menu" }));
+    const sheet = screen.getByRole("dialog");
+
+    await userEvent.click(
+      within(sheet).getByRole("button", { name: "Switch organization" }),
+    );
+
+    const popover = screen.getByTestId("org-switcher-popover");
+    expect(sheet).toContainElement(popover);
+    expect(screen.getByRole("dialog")).toBeInTheDocument();
+
+    await userEvent.click(
+      within(popover).getByRole("button", { name: "Acme Corp" }),
+    );
+    expect(onOrgSelect).toHaveBeenCalledWith("org_acme");
+    expect(screen.getByRole("dialog")).toBeInTheDocument();
+  });
+
+  it("closes only the Clerk org popover on first Escape and the mobile menu on second Escape", async () => {
+    auth.signedIn = true;
+    render(<Navbar />);
+    await userEvent.click(screen.getByRole("button", { name: "Toggle menu" }));
+    const sheet = screen.getByRole("dialog");
+
+    await userEvent.click(
+      within(sheet).getByRole("button", { name: "Switch organization" }),
+    );
+    expect(screen.getByTestId("org-switcher-popover")).toBeInTheDocument();
+
+    await userEvent.keyboard("{Escape}");
+    expect(
+      screen.queryByTestId("org-switcher-popover"),
+    ).not.toBeInTheDocument();
+    expect(screen.getByRole("dialog")).toBeInTheDocument();
+
+    await userEvent.keyboard("{Escape}");
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
   });
 
