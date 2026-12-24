@@ -245,6 +245,28 @@ describe("Navbar", () => {
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
   });
 
+  it("keeps the mobile menu open when a Clerk overlay outside it is clicked, and closes on any other outside click", async () => {
+    // The modal sheet sets pointer-events: none on the body; Clerk's own
+    // overlays opt back in, so skip user-event's check here.
+    const user = userEvent.setup({ pointerEventsCheck: 0 });
+    render(
+      <>
+        <Navbar />
+        <div className="cl-modalBackdrop">
+          <span data-testid="clerk-overlay" />
+        </div>
+        <div data-testid="page" />
+      </>,
+    );
+    await user.click(screen.getByRole("button", { name: "Toggle menu" }));
+
+    await user.click(screen.getByTestId("clerk-overlay"));
+    expect(screen.getByRole("dialog")).toBeInTheDocument();
+
+    await user.click(screen.getByTestId("page"));
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  });
+
   it("offers sign in from the mobile menu when signed out", async () => {
     render(<Navbar />);
     await userEvent.click(screen.getByRole("button", { name: "Toggle menu" }));
