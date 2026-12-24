@@ -1,5 +1,6 @@
 "use client";
 
+import { useAuth } from "@clerk/nextjs";
 import { use, useOptimistic } from "react";
 import { CreateCustomerDialog } from "@/components/create-customer-dialog";
 import { CustomersTable } from "@/components/tables/customer-table";
@@ -17,6 +18,7 @@ type OptimisticAction =
 export function CustomersManagement({
   resultsPromise,
 }: CustomersManagementProps) {
+  const { orgId: authOrgId } = useAuth();
   const { data, error } = use(resultsPromise);
 
   const [optimisticState, setOptimistic] = useOptimistic(
@@ -59,16 +61,16 @@ export function CustomersManagement({
     return <div className="text-destructive">Error: {error}</div>;
   }
 
+  const resolvedOrgId = data.data[0]?.org_id || authOrgId || "";
+  const handleAdd = (newCustomer: Customer) => {
+    setOptimistic({ type: "add", payload: newCustomer });
+  };
+
   return (
     <div className="space-y-8">
-      <div className="flex justify-between items-center">
+      <div className="flex flex-col gap-3 sm:flex-row sm:justify-between sm:items-center">
         <p className="text-muted-foreground">Manage your customer database.</p>
-        <CreateCustomerDialog
-          orgId={data.data[0]?.org_id ?? ""}
-          onOptimistic={(newCustomer) => {
-            setOptimistic({ type: "add", payload: newCustomer });
-          }}
-        />
+        <CreateCustomerDialog orgId={resolvedOrgId} onOptimistic={handleAdd} />
       </div>
 
       <CustomersTable
@@ -78,6 +80,8 @@ export function CustomersManagement({
         totalCount={
           /* v8 ignore next -- @preserve */ optimisticState?.totalCount ?? 0
         }
+        orgId={resolvedOrgId}
+        onAdd={handleAdd}
         setOptimistic={setOptimistic}
       />
     </div>

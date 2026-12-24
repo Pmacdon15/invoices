@@ -1,8 +1,9 @@
 "use client";
 
 import type { ColumnDef } from "@tanstack/react-table";
-import { Edit2 } from "lucide-react";
+import { Edit2, Users } from "lucide-react";
 import { useState } from "react";
+import { CreateCustomerDialog } from "@/components/create-customer-dialog";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -37,12 +38,13 @@ const EditCustomerCell = ({
         <Button
           variant="ghost"
           size="icon"
+          aria-label="Edit customer"
           className="text-muted-foreground hover:text-primary hover:bg-primary/10"
         >
           <Edit2 className="h-4 w-4" />
         </Button>
       </DialogTrigger>
-      <DialogContent className="max-w-xl max-h-[90vh] overflow-y-auto">
+      <DialogContent className="max-w-xl max-h-[90vh] overflow-y-auto overscroll-contain">
         <DialogHeader>
           <DialogTitle>Edit Customer</DialogTitle>
           <DialogDescription>
@@ -68,6 +70,8 @@ interface CustomersTableProps {
   totalPages: number;
   currentPage: number;
   totalCount: number;
+  orgId?: string;
+  onAdd?: (customer: Customer) => void;
   setOptimistic: (
     action:
       | { type: "delete"; payload: string }
@@ -80,12 +84,27 @@ export function CustomersTable({
   totalPages,
   currentPage,
   totalCount,
+  orgId,
+  onAdd,
   setOptimistic,
 }: CustomersTableProps) {
   if (!data || data.length < 1) {
     return (
-      <div className="p-8 text-center border-2 border-dashed rounded-lg text-muted-foreground">
-        No customers found on this page.
+      <div className="flex flex-col items-center justify-center gap-4 p-10 text-center border-2 border-dashed rounded-xl bg-muted/20">
+        <div className="flex h-12 w-12 items-center justify-center rounded-full bg-primary/10 text-primary">
+          <Users className="h-6 w-6" aria-hidden="true" />
+        </div>
+        <div className="space-y-1">
+          <p className="font-semibold text-foreground">No customers yet</p>
+          <p className="text-sm text-muted-foreground max-w-sm">
+            Add your first customer to start creating quotes and invoices.
+          </p>
+        </div>
+        <CreateCustomerDialog
+          orgId={orgId}
+          triggerLabel="Add Customer"
+          onOptimistic={onAdd}
+        />
       </div>
     );
   }

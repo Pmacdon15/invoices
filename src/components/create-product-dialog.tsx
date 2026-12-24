@@ -1,7 +1,8 @@
 "use client";
 
+import { useAuth } from "@clerk/nextjs";
 import { PlusCircle } from "lucide-react";
-import { useState } from "react";
+import { type ComponentProps, useState } from "react";
 import { ProductForm } from "@/components/forms/product-form";
 import { Button } from "@/components/ui/button";
 import {
@@ -15,24 +16,39 @@ import {
 import type { Product } from "@/dal/types";
 
 interface CreateProductDialogProps {
-  orgId: string;
+  orgId?: string;
   onOptimistic?: (newProduct: Product) => void;
+  onCreated?: (created: Product) => void;
+  triggerLabel?: string;
+  triggerVariant?: ComponentProps<typeof Button>["variant"];
+  triggerSize?: ComponentProps<typeof Button>["size"];
 }
 
 export function CreateProductDialog({
   orgId,
   onOptimistic,
+  onCreated,
+  triggerLabel = "Add Product",
+  triggerVariant = "default",
+  triggerSize = "default",
 }: CreateProductDialogProps) {
+  const { orgId: authOrgId } = useAuth();
+  const resolvedOrgId = orgId || authOrgId || "";
   const [isOpen, setIsOpen] = useState(false);
 
   return (
     <Dialog open={isOpen} onOpenChange={setIsOpen}>
       <DialogTrigger asChild>
-        <Button className="flex items-center gap-2">
-          <PlusCircle className="h-4 w-4" /> Add Product
+        <Button
+          type="button"
+          variant={triggerVariant}
+          size={triggerSize}
+          className="flex items-center gap-2"
+        >
+          <PlusCircle className="h-4 w-4" /> {triggerLabel}
         </Button>
       </DialogTrigger>
-      <DialogContent>
+      <DialogContent className="max-h-[90vh] overflow-y-auto overscroll-contain">
         <DialogHeader>
           <DialogTitle>Add New Product</DialogTitle>
           <DialogDescription>
@@ -41,11 +57,21 @@ export function CreateProductDialog({
         </DialogHeader>
         <ProductForm
           isModal
-          orgId={orgId}
+          orgId={resolvedOrgId}
           onOptimistic={(newProduct) => {
             onOptimistic?.(newProduct);
-            setIsOpen(false);
+            if (!onCreated) {
+              setIsOpen(false);
+            }
           }}
+          onCreated={
+            onCreated
+              ? (created) => {
+                  onCreated(created);
+                  setIsOpen(false);
+                }
+              : undefined
+          }
         />
       </DialogContent>
     </Dialog>

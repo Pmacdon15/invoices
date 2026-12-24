@@ -4,13 +4,19 @@ import userEvent from "@testing-library/user-event";
 import type { ReactNode } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-const { auth } = vi.hoisted(() => ({
+const { auth, nav } = vi.hoisted(() => ({
   auth: {
     signedIn: false,
     has: undefined as undefined | ((p: { feature: string }) => boolean),
   },
+  nav: {
+    pathname: "/" as string | null,
+  },
 }));
 
+vi.mock("next/navigation", () => ({
+  usePathname: () => nav.pathname,
+}));
 vi.mock("@clerk/themes", () => ({ dark: {} }));
 vi.mock("@clerk/nextjs", () => ({
   useAuth: () => ({ has: auth.has }),
@@ -31,9 +37,10 @@ describe("Navbar", () => {
   beforeEach(() => {
     auth.signedIn = false;
     auth.has = undefined;
+    nav.pathname = "/";
   });
 
-  it("links home and hides Stats while auth is loading", () => {
+  it("links home, includes Quotes, and hides Stats while auth is loading", () => {
     render(<Navbar />);
     expect(screen.getByRole("link", { name: "InvoicePro" })).toHaveAttribute(
       "href",
@@ -46,9 +53,34 @@ describe("Navbar", () => {
       "Home",
       "Customers",
       "Products",
+      "Quotes",
       "Invoices",
       "Plans",
     ]);
+    expect(
+      within(desktopNav()).getByRole("link", { name: "Home" }),
+    ).toHaveAttribute("aria-current", "page");
+    expect(
+      within(desktopNav()).getByRole("link", { name: "Quotes" }),
+    ).not.toHaveAttribute("aria-current");
+  });
+
+  it("highlights nested active routes on desktop and mobile", async () => {
+    nav.pathname = "/quotes/123";
+    render(<Navbar />);
+    expect(
+      within(desktopNav()).getByRole("link", { name: "Quotes" }),
+    ).toHaveAttribute("aria-current", "page");
+    expect(
+      within(desktopNav()).getByRole("link", { name: "Home" }),
+    ).not.toHaveAttribute("aria-current");
+
+    await userEvent.click(screen.getByRole("button", { name: "Toggle menu" }));
+    const sheet = screen.getByRole("dialog");
+    expect(within(sheet).getByRole("link", { name: "Quotes" })).toHaveAttribute(
+      "aria-current",
+      "page",
+    );
   });
 
   it("hides Stats without the stats feature", () => {
@@ -110,5 +142,13 @@ describe("Navbar", () => {
     expect(
       within(sheet).queryByRole("button", { name: "Sign out" }),
     ).not.toBeInTheDocument();
+  });
+
+  it("renders links without active state when pathname is null", () => {
+    nav.pathname = null;
+    render(<Navbar />);
+    for (const link of within(desktopNav()).getAllByRole("link")) {
+      expect(link).not.toHaveAttribute("aria-current");
+    }
   });
 });

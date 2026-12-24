@@ -1,8 +1,9 @@
 "use client";
 
 import type { ColumnDef } from "@tanstack/react-table";
-import { Edit2 } from "lucide-react";
+import { Edit2, Package } from "lucide-react";
 import { useState } from "react";
+import { CreateProductDialog } from "@/components/create-product-dialog";
 import { DataTable } from "@/components/tables/data-table";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -37,12 +38,13 @@ const EditProductCell = ({
         <Button
           variant="ghost"
           size="icon"
+          aria-label="Edit product"
           className="text-muted-foreground hover:text-primary hover:bg-primary/10"
         >
           <Edit2 className="h-4 w-4" />
         </Button>
       </DialogTrigger>
-      <DialogContent className="max-w-xl max-h-[90vh] overflow-y-auto">
+      <DialogContent className="max-w-xl max-h-[90vh] overflow-y-auto overscroll-contain">
         <DialogHeader>
           <DialogTitle>Edit Product</DialogTitle>
           <DialogDescription>
@@ -68,6 +70,8 @@ interface ProductsTableProps {
   totalPages: number;
   currentPage: number;
   totalCount: number;
+  orgId?: string;
+  onAdd?: (product: Product) => void;
   setOptimistic: (
     action:
       | { type: "delete"; payload: string }
@@ -80,12 +84,28 @@ export function ProductsTable({
   totalPages,
   currentPage,
   totalCount,
+  orgId,
+  onAdd,
   setOptimistic,
 }: ProductsTableProps) {
   if (!data || data.length < 1) {
     return (
-      <div className="p-8 text-center border-2 border-dashed rounded-lg text-muted-foreground">
-        No products found.
+      <div className="flex flex-col items-center justify-center gap-4 p-10 text-center border-2 border-dashed rounded-xl bg-muted/20">
+        <div className="flex h-12 w-12 items-center justify-center rounded-full bg-primary/10 text-primary">
+          <Package className="h-6 w-6" aria-hidden="true" />
+        </div>
+        <div className="space-y-1">
+          <p className="font-semibold text-foreground">No products yet</p>
+          <p className="text-sm text-muted-foreground max-w-sm">
+            Add your products or services so you can pick them in one click on
+            quotes and invoices.
+          </p>
+        </div>
+        <CreateProductDialog
+          orgId={orgId}
+          triggerLabel="Add Product"
+          onOptimistic={onAdd}
+        />
       </div>
     );
   }

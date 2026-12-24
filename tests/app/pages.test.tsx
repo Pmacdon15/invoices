@@ -8,6 +8,8 @@ const dal = vi.hoisted(() => ({
   getProducts: vi.fn(),
   getInvoices: vi.fn(),
   getInvoiceById: vi.fn(),
+  getQuotes: vi.fn(),
+  getQuoteById: vi.fn(),
   getStatsDal: vi.fn(),
   getOrgSettingsDal: vi.fn(),
   getOverdueStatsDal: vi.fn(),
@@ -18,6 +20,10 @@ vi.mock("@/dal/products", () => ({ getProducts: dal.getProducts }));
 vi.mock("@/dal/invoices", () => ({
   getInvoices: dal.getInvoices,
   getInvoiceById: dal.getInvoiceById,
+}));
+vi.mock("@/dal/quotes", () => ({
+  getQuotes: dal.getQuotes,
+  getQuoteById: dal.getQuoteById,
 }));
 vi.mock("@/dal/stats", () => ({
   getStatsDal: dal.getStatsDal,
@@ -53,6 +59,15 @@ vi.mock("@/components/management/invoices-management", () => ({
     </>
   ),
 }));
+vi.mock("@/components/management/quotes-management", () => ({
+  QuotesManagement: (props: Record<string, Promise<unknown>>) => (
+    <>
+      <Show label="quotes" value={props.quotesPromise} />
+      <Show label="customers" value={props.customersPromise} />
+      <Show label="products" value={props.productsPromise} />
+    </>
+  ),
+}));
 vi.mock("@/components/invoice-prefix-setting", () => ({
   InvoicePrefixSetting: (props: { settingsPromise: Promise<unknown> }) => (
     <Show label="settings" value={props.settingsPromise} />
@@ -66,10 +81,27 @@ vi.mock("@/components/forms/invoice-form", () => ({
     </>
   ),
 }));
+vi.mock("@/components/forms/quote-form", () => ({
+  QuoteForm: (props: Record<string, Promise<unknown>>) => (
+    <>
+      <Show label="customers" value={props.customersPromise} />
+      <Show label="products" value={props.productsPromise} />
+    </>
+  ),
+}));
 vi.mock("@/components/invoice-details", () => ({
   InvoiceDetails: (props: Record<string, Promise<unknown>>) => (
     <>
       <Show label="invoice" value={props.invoicePromise} />
+      <Show label="customers" value={props.customersPromise} />
+      <Show label="products" value={props.productsPromise} />
+    </>
+  ),
+}));
+vi.mock("@/components/quote-details", () => ({
+  QuoteDetails: (props: Record<string, Promise<unknown>>) => (
+    <>
+      <Show label="quote" value={props.quotePromise} />
       <Show label="customers" value={props.customersPromise} />
       <Show label="products" value={props.productsPromise} />
     </>
@@ -115,6 +147,9 @@ import Home from "@/app/page";
 import PlansPage from "@/app/plans/page";
 import PrivacyPage from "@/app/privacy/page";
 import ProductsPage from "@/app/products/page";
+import QuotePage from "@/app/quotes/[id]/page";
+import NewQuotePage from "@/app/quotes/new/page";
+import QuotesPage from "@/app/quotes/page";
 import StatsPage from "@/app/stats/page";
 import TermsPage from "@/app/terms/page";
 
@@ -136,11 +171,13 @@ beforeEach(() => {
   dal.getCustomers.mockResolvedValue({ data: ["c"] });
   dal.getProducts.mockResolvedValue({ data: ["p"] });
   dal.getInvoices.mockResolvedValue({ data: ["i"] });
+  dal.getQuotes.mockResolvedValue({ data: ["q"] });
   dal.getOrgSettingsDal.mockResolvedValue({
     data: { invoice_prefix: "INV" },
     error: null,
   });
   dal.getInvoiceById.mockResolvedValue({ data: { id: 7 } });
+  dal.getQuoteById.mockResolvedValue({ data: { id: 9 } });
 });
 
 describe.each([
@@ -169,6 +206,15 @@ describe.each([
     heading: "Invoices",
     placeholder: "Search invoices...",
     endpoint: "/api/invoices/search",
+    call: (page: number, query?: string) => [page, query],
+  },
+  {
+    name: "quotes",
+    Page: QuotesPage,
+    fetch: dal.getQuotes,
+    heading: "Quotes",
+    placeholder: "Search quotes...",
+    endpoint: "/api/quotes/search",
     call: (page: number, query?: string) => [page, query],
   },
 ])("$name page", ({
@@ -237,9 +283,32 @@ describe("invoices page", () => {
   });
 });
 
+describe("quotes page", () => {
+  it("loads every customer and product for the quote editors", async () => {
+    await renderAsync(<QuotesPage {...props({})} />);
+    expect(await screen.findByTestId("customers")).toHaveTextContent('["c"]');
+    expect(screen.getByTestId("products")).toHaveTextContent('["p"]');
+    expect(dal.getCustomers).toHaveBeenCalledWith(1, true);
+    expect(dal.getProducts).toHaveBeenCalledWith(1, true);
+  });
+});
+
 describe("new invoice page", () => {
   it("passes every customer and product to the form", async () => {
     await renderAsync(<NewInvoicePage />);
+    expect(await screen.findByTestId("customers")).toHaveTextContent('["c"]');
+    expect(screen.getByTestId("products")).toHaveTextContent('["p"]');
+    expect(dal.getCustomers).toHaveBeenCalledWith(1, true);
+    expect(dal.getProducts).toHaveBeenCalledWith(1, true);
+  });
+});
+
+describe("new quote page", () => {
+  it("renders static heading and passes every customer and product to the form", async () => {
+    await renderAsync(<NewQuotePage />);
+    expect(
+      screen.getByRole("heading", { level: 1, name: "Create New Quote" }),
+    ).toBeInTheDocument();
     expect(await screen.findByTestId("customers")).toHaveTextContent('["c"]');
     expect(screen.getByTestId("products")).toHaveTextContent('["p"]');
     expect(dal.getCustomers).toHaveBeenCalledWith(1, true);
@@ -263,6 +332,25 @@ describe("invoice page", () => {
     expect(
       screen.getByRole("link", { name: /back to invoices/i }),
     ).toHaveAttribute("href", "/invoices");
+  });
+});
+
+describe("quote page", () => {
+  it("loads the quote from the route param", async () => {
+    await renderAsync(
+      <QuotePage
+        {...({
+          params: Promise.resolve({ id: "99" }),
+        } as PageProps<"/quotes/[id]">)}
+      />,
+    );
+    expect(await screen.findByTestId("quote")).toHaveTextContent('{"id":9}');
+    expect(dal.getQuoteById).toHaveBeenCalledWith("99");
+    expect(dal.getCustomers).toHaveBeenCalledWith(1, true);
+    expect(dal.getProducts).toHaveBeenCalledWith(1, true);
+    expect(
+      screen.getByRole("link", { name: /back to quotes/i }),
+    ).toHaveAttribute("href", "/quotes");
   });
 });
 

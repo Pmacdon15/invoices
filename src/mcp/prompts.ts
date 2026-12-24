@@ -26,6 +26,10 @@ export const PROMPTS = {
     userMessage(
       `Send ${args.invoice ? `the InvoicePro invoice "${args.invoice}"` : "an InvoicePro invoice"} to its customer. Find it with list_invoices if you need to, show me the send_invoice preview (who it goes to and the amount), and only send it after I confirm.`,
     ),
+  new_quote: (args: { details?: string }) =>
+    userMessage(
+      `Create a quote in InvoicePro${args.details ? ` for: ${args.details}` : ""}. Find the customer with list_customers and the items with list_products. If the customer or an item isn't there, ask me whether to add it (or include an item once as a one-off) before creating anything. Then create it as a draft quote and show it to me. Don't send it unless I say so.`,
+    ),
   monthly_summary: () =>
     userMessage(
       "Summarize my InvoicePro business with get_stats: revenue and invoice counts by month for the last 12 months, what's owing now, and how this month compares with last month.",
@@ -47,6 +51,21 @@ export function registerInvoicePrompts(server: McpServer) {
       }),
     },
     (args) => PROMPTS.new_invoice(args),
+  );
+  server.registerPrompt(
+    "new_quote",
+    {
+      title: "Create a quote",
+      description:
+        "Create a draft quote, checking the customer and items first.",
+      argsSchema: z.object({
+        details: z
+          .string()
+          .optional()
+          .describe("Who it's for and what to quote, in your own words."),
+      }),
+    },
+    (args) => PROMPTS.new_quote(args),
   );
   server.registerPrompt(
     "unpaid_invoices",

@@ -23,6 +23,11 @@ vi.mock("@/components/buttons/delete-customer-button", () => ({
     </button>
   ),
 }));
+vi.mock("@/components/create-customer-dialog", () => ({
+  CreateCustomerDialog: ({ triggerLabel }: { triggerLabel?: string }) => (
+    <button type="button">{triggerLabel ?? "Add Customer"}</button>
+  ),
+}));
 const updated = customer({ name: "Renamed" });
 vi.mock("@/components/forms/customer-form", () => ({
   CustomerForm: ({
@@ -47,7 +52,7 @@ const disabled = customer({
 });
 
 describe("CustomersTable", () => {
-  it("says so when the page is empty", () => {
+  it("shows a guided empty state with an add customer CTA when empty", () => {
     render(
       <CustomersTable
         data={[]}
@@ -57,8 +62,9 @@ describe("CustomersTable", () => {
         setOptimistic={vi.fn()}
       />,
     );
+    expect(screen.getByText("No customers yet")).toBeInTheDocument();
     expect(
-      screen.getByText("No customers found on this page."),
+      screen.getByRole("button", { name: "Add Customer" }),
     ).toBeInTheDocument();
   });
 

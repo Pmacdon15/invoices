@@ -23,6 +23,11 @@ vi.mock("@/components/buttons/delete-product-button", () => ({
     </button>
   ),
 }));
+vi.mock("@/components/create-product-dialog", () => ({
+  CreateProductDialog: ({ triggerLabel }: { triggerLabel?: string }) => (
+    <button type="button">{triggerLabel ?? "Add Product"}</button>
+  ),
+}));
 const updated = product({ name: "Renamed" });
 vi.mock("@/components/forms/product-form", () => ({
   ProductForm: ({
@@ -47,7 +52,7 @@ const disabled = product({
 });
 
 describe("ProductsTable", () => {
-  it("says so when there are no products", () => {
+  it("shows a guided empty state with an add product CTA when empty", () => {
     render(
       <ProductsTable
         data={[]}
@@ -57,7 +62,10 @@ describe("ProductsTable", () => {
         setOptimistic={vi.fn()}
       />,
     );
-    expect(screen.getByText("No products found.")).toBeInTheDocument();
+    expect(screen.getByText("No products yet")).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: "Add Product" }),
+    ).toBeInTheDocument();
   });
 
   it("lists products with prices, dimming disabled ones", () => {

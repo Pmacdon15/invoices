@@ -80,6 +80,7 @@
   "overrides": {
     "zod": ">=4.6.6",
     "vite": ">=8.3.7",
-    "@hono/node-server": ">=2.1.6"
+    "@hono/node-server": ">=2.1.6",
+    "es-toolkit": ">=1.53.1"
   }
 }

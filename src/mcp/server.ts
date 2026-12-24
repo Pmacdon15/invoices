@@ -60,6 +60,26 @@ import {
   setInvoicePrefixTool,
 } from "@/mcp/org-tools";
 import { portable } from "@/mcp/portable-schema";
+import {
+  convertQuoteToInvoiceInputSchema,
+  convertQuoteToInvoiceTool,
+  createQuoteInputSchema,
+  createQuoteTool,
+  deleteQuoteInputSchema,
+  deleteQuoteTool,
+  getQuoteInputSchema,
+  getQuotePdfInputSchema,
+  getQuotePdfTool,
+  getQuoteTool,
+  listQuotesInputSchema,
+  listQuotesTool,
+  sendQuoteInputSchema,
+  sendQuoteTool,
+  updateQuoteInputSchema,
+  updateQuoteStatusInputSchema,
+  updateQuoteStatusTool,
+  updateQuoteTool,
+} from "@/mcp/quote-tools";
 import { failure, respond, type ToolResult } from "@/mcp/results";
 
 /*
@@ -501,6 +521,129 @@ export function registerInvoiceTools(server: McpServer) {
     (args, extra) =>
       runInOrg(server, extra, args.org_id, (ctx) =>
         getInvoicePdfTool(ctx, args),
+      ),
+  );
+
+  // ---------- quotes ----------
+
+  server.registerTool(
+    "list_quotes",
+    {
+      title: "List quotes",
+      description:
+        "Lists quotes newest first, 10 per page, with quote_id, quote_number, customer, status, expired (sent and past valid_until), valid_until, total, converted_invoice_id and date. Filter by status ('draft', 'sent', 'accepted', 'declined', 'converted') and/or search by customer name or email, quote number, ID, total or date.",
+      inputSchema: portable(listQuotesInputSchema),
+      annotations: READ,
+    },
+    (args, extra) =>
+      runInOrg(server, extra, args.org_id, (ctx) => listQuotesTool(ctx, args)),
+  );
+
+  server.registerTool(
+    "get_quote",
+    {
+      title: "Show a quote",
+      description:
+        "One quote in full: customer with contact details, line items, subtotal, tax, manual total if set, total, status, expiration, notes and converted invoice link if converted. Give the user quote.app_url to open it in InvoicePro and use get_quote_pdf for the PDF.",
+      inputSchema: portable(getQuoteInputSchema),
+      annotations: READ,
+    },
+    (args, extra) =>
+      runInOrg(server, extra, args.org_id, (ctx) => getQuoteTool(ctx, args)),
+  );
+
+  server.registerTool(
+    "create_quote",
+    {
+      title: "Create a quote",
+      description:
+        "Creates a quote (a draft unless status says otherwise) for an existing customer (customer_id) or a new one (new_customer, only after the user agreed to add them). Items are catalog products (product_id, price defaults to the product's) or one-off items (description + unit_price). Optional tax_rate (%), total_override (manual total), valid_for_days (7, 14, 30 or 60) or valid_until (YYYY-MM-DD or null), and notes. Quotes are numbered automatically (QUO-0042). Doesn't email it.",
+      inputSchema: portable(createQuoteInputSchema),
+      annotations: WRITE,
+    },
+    (args, extra) =>
+      runInOrg(server, extra, args.org_id, (ctx) => createQuoteTool(ctx, args)),
+  );
+
+  server.registerTool(
+    "update_quote",
+    {
+      title: "Edit a quote",
+      description:
+        "Changes a quote's customer, line items (the full new list), tax rate, status, manual total (total_override; null returns to the computed total), expiration (valid_for_days or valid_until; null means no expiry) or notes. Pass only what changes. Refuses editing an already-converted quote. Doesn't email it.",
+      inputSchema: portable(updateQuoteInputSchema),
+      annotations: IDEMPOTENT_WRITE,
+    },
+    (args, extra) =>
+      runInOrg(server, extra, args.org_id, (ctx) => updateQuoteTool(ctx, args)),
+  );
+
+  server.registerTool(
+    "update_quote_status",
+    {
+      title: "Change a quote's status",
+      description:
+        "Marks a quote draft, sent, accepted or declined. Marking it sent doesn't email it; use send_quote for that.",
+      inputSchema: portable(updateQuoteStatusInputSchema),
+      annotations: IDEMPOTENT_WRITE,
+    },
+    (args, extra) =>
+      runInOrg(server, extra, args.org_id, (ctx) =>
+        updateQuoteStatusTool(ctx, args),
+      ),
+  );
+
+  server.registerTool(
+    "send_quote",
+    {
+      title: "Email a quote",
+      description:
+        "Emails the quote with its PDF to the customer (and marks a draft quote sent). Call without confirm first: that sends nothing and returns who it goes to, the amount and validity; show it to the user, and only after they agree call again with confirm: true. Needs the plan's email feature.",
+      inputSchema: portable(sendQuoteInputSchema),
+      annotations: { ...WRITE, openWorldHint: true },
+    },
+    (args, extra) =>
+      runInOrg(server, extra, args.org_id, (ctx) => sendQuoteTool(ctx, args)),
+  );
+
+  server.registerTool(
+    "delete_quote",
+    {
+      title: "Delete a quote",
+      description:
+        "Permanently deletes a quote. Call without confirm to get a preview, ask the user, then call again with confirm: true.",
+      inputSchema: portable(deleteQuoteInputSchema),
+      annotations: DESTRUCTIVE,
+    },
+    (args, extra) =>
+      runInOrg(server, extra, args.org_id, (ctx) => deleteQuoteTool(ctx, args)),
+  );
+
+  server.registerTool(
+    "get_quote_pdf",
+    {
+      title: "Get a quote PDF",
+      description:
+        "The quote as a PDF attachment, the same document send_quote emails.",
+      inputSchema: portable(getQuotePdfInputSchema),
+      annotations: READ,
+    },
+    (args, extra) =>
+      runInOrg(server, extra, args.org_id, (ctx) => getQuotePdfTool(ctx, args)),
+  );
+
+  server.registerTool(
+    "convert_quote_to_invoice",
+    {
+      title: "Convert a quote to an invoice",
+      description:
+        "Converts a quote into a new draft invoice with optional payment_terms (due_upon_receipt, net_15, net_30) or due_date (YYYY-MM-DD or null). Counts toward the plan's monthly invoice limit. Call without confirm first to get a preview to show the user, then call again with confirm: true.",
+      inputSchema: portable(convertQuoteToInvoiceInputSchema),
+      annotations: WRITE,
+    },
+    (args, extra) =>
+      runInOrg(server, extra, args.org_id, (ctx) =>
+        convertQuoteToInvoiceTool(ctx, args),
       ),
   );
 }

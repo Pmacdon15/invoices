@@ -40,8 +40,9 @@ Some apps, such as Muse, don't register themselves and show a **Client ID** fiel
 - **Manual totals.** Only when you name a total. Clearing it goes back to line items plus tax.
 - **Invoice numbers.** Every invoice gets the next number for your organization, e.g. `INV-0042`, and the assistant refers to invoices by it. An admin can ask it to change the prefix (`set_invoice_prefix`); invoices already made keep their number.
 - **Payment terms.** Say when an invoice is due: upon receipt (the default), Net 15, Net 30 (counted from the invoice date) or a specific date. The PDF and the email show the due date.
-- **Sending.** It always shows you who the invoice goes to and the amount, and sends only after you say yes. If the invoice was already sent or paid, it says the email will go out again. If your plan doesn't include emailing invoices, it offers the PDF instead.
-- **Deleting.** Invoices, customers and products are deleted only after you confirm. A deleted invoice is gone for good. A deleted customer or product leaves past invoices as they are.
+- **Quotes & converting to invoices.** Quotes work like invoices with an optional expiration date (`7`, `14`, `30` or `60` days, or a specific date) and optional notes. Every quote gets a sequential number (e.g. `QUO-0042`). Converting a quote creates a new draft invoice (with optional payment terms or due date) and counts against your plan's monthly invoice limit, so the assistant always previews and asks you to confirm before converting.
+- **Sending.** It always shows you who the invoice or quote goes to and the amount, and sends only after you say yes. If it was already sent, it says the email will go out again. If your plan doesn't include emailing, it offers the PDF instead.
+- **Deleting.** Invoices, quotes, customers and products are deleted only after you confirm. A deleted invoice or quote is gone for good. A deleted customer or product leaves past invoices and quotes as they are.
 
 ## Tools
 
@@ -51,5 +52,6 @@ Some apps, such as Muse, don't register themselves and show a **Client ID** fiel
 | Customers | `list_customers`, `get_customer`, `create_customer`, `update_customer`, `delete_customer` |
 | Products | `list_products`, `create_product`, `update_product`, `delete_product` |
 | Invoices | `list_invoices`, `get_invoice`, `create_invoice`, `update_invoice`, `update_invoice_status`, `send_invoice`, `delete_invoice`, `get_invoice_pdf` |
+| Quotes | `list_quotes`, `get_quote`, `create_quote`, `update_quote`, `update_quote_status`, `send_quote`, `delete_quote`, `get_quote_pdf`, `convert_quote_to_invoice` |
 
-Prompts: `new_invoice`, `unpaid_invoices`, `send_invoice`, `monthly_summary`.
+Prompts: `new_invoice`, `new_quote`, `unpaid_invoices`, `send_invoice`, `monthly_summary`.

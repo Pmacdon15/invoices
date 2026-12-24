@@ -15,6 +15,14 @@ export type ActionErrorReason =
   | "Db failed to update invoice"
   | "Db failed to delete invoice"
   | "Failed to send invoice"
+  | "Db failed to create quote"
+  | "Db failed to update quote"
+  | "Db failed to delete quote"
+  | "Db failed to convert quote"
+  | "Failed to send quote"
+  | "Converted quotes cannot be edited"
+  | "Quote not found or not authorized"
+  | "Quote has already been converted to an invoice"
   | "Failed to verify limits"
   | "Admins only"
   | "Db failed to update settings"
@@ -70,6 +78,14 @@ export function handleMutationError(error: ActionError) {
     case "Db failed to update invoice":
     case "Db failed to delete invoice":
     case "Failed to send invoice":
+    case "Db failed to create quote":
+    case "Db failed to update quote":
+    case "Db failed to delete quote":
+    case "Db failed to convert quote":
+    case "Failed to send quote":
+    case "Converted quotes cannot be edited":
+    case "Quote not found or not authorized":
+    case "Quote has already been converted to an invoice":
     case "Test":
       return { message: reason };
 

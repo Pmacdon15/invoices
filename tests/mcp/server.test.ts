@@ -32,6 +32,7 @@ const mocks = vi.hoisted(() => {
 vi.mock("@/mcp/catalog-tools", (i) => mocks.stubTools(i as never));
 vi.mock("@/mcp/invoice-tools", (i) => mocks.stubTools(i as never));
 vi.mock("@/mcp/org-tools", (i) => mocks.stubTools(i as never));
+vi.mock("@/mcp/quote-tools", (i) => mocks.stubTools(i as never));
 vi.mock("@/mcp/caller", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/mcp/caller")>()),
   contextFor: mocks.contextFor,
@@ -95,7 +96,7 @@ describe("server", () => {
 
   it("runs every tool for the signed-in caller, passing org_id on", async () => {
     const handlers = registered("claude-ai");
-    expect(handlers.size).toBe(22);
+    expect(handlers.size).toBe(31);
     for (const [name, handler] of handlers) {
       mocks.tool.mockClear();
       const result = await handler({ org_id: "pats" }, signedIn);
@@ -112,7 +113,12 @@ describe("server", () => {
 
   it("asks to sign in again without verified auth", async () => {
     const handlers = registered();
-    for (const name of ["list_organizations", "get_invoice"]) {
+    for (const name of [
+      "list_organizations",
+      "get_invoice",
+      "get_quote",
+      "convert_quote_to_invoice",
+    ]) {
       const result = await handlers.get(name)?.({}, {});
       expect(result?.isError).toBe(true);
       expect(result?.content[0].text).toContain("Not signed in");
