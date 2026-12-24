@@ -15,6 +15,16 @@ import {
   product,
 } from "../helpers-forms/fixtures";
 
+const inlineCustomer = customer({
+  id: "99999999-9999-4999-8999-999999999999",
+  name: "Inline Client",
+});
+const inlineProduct = product({
+  id: "88888888-8888-4888-8888-888888888888",
+  name: "Inline Service",
+  price: 75,
+});
+
 const m = vi.hoisted(() => ({
   create: vi.fn(),
   update: vi.fn(),
@@ -28,13 +38,33 @@ vi.mock("@/mutations/invoices", () => ({
 }));
 vi.mock("@clerk/nextjs", () => ({ useAuth: () => ({ orgId: m.orgId }) }));
 vi.mock("@/components/create-customer-dialog", () => ({
-  CreateCustomerDialog: ({ orgId }: { orgId: string }) => (
-    <button type="button">Add Customer for {orgId}</button>
+  CreateCustomerDialog: ({
+    orgId,
+    triggerLabel,
+    onCreated,
+  }: {
+    orgId: string;
+    triggerLabel?: string;
+    onCreated?: (c: Customer) => void;
+  }) => (
+    <button type="button" onClick={() => onCreated?.(inlineCustomer)}>
+      {triggerLabel ?? "Add Customer"} for {orgId}
+    </button>
   ),
 }));
 vi.mock("@/components/create-product-dialog", () => ({
-  CreateProductDialog: ({ orgId }: { orgId: string }) => (
-    <button type="button">Add Product for {orgId}</button>
+  CreateProductDialog: ({
+    orgId,
+    triggerLabel,
+    onCreated,
+  }: {
+    orgId: string;
+    triggerLabel?: string;
+    onCreated?: (p: Product) => void;
+  }) => (
+    <button type="button" onClick={() => onCreated?.(inlineProduct)}>
+      {triggerLabel ?? "Add Product"} for {orgId}
+    </button>
   ),
 }));
 
@@ -87,7 +117,6 @@ beforeEach(() => {
   m.creating = false;
   m.updating = false;
   m.orgId = ORG;
-  vi.spyOn(console, "log").mockImplementation(() => {});
 });
 
 describe("InvoiceForm", () => {
@@ -105,8 +134,9 @@ describe("InvoiceForm", () => {
     expect(grandTotal()).toBe("$0.00");
     expect(screen.queryByText(/^Tax \(/)).not.toBeInTheDocument();
     // A lone line item can't be removed.
-    const row = screen.getAllByRole("row")[1];
-    expect(within(row).getAllByRole("button").at(-1)).toBeDisabled();
+    expect(
+      screen.getByRole("button", { name: "Remove line item" }),
+    ).toBeDisabled();
   });
 
   it("shows the products error instead of the form", async () => {
@@ -159,7 +189,7 @@ describe("InvoiceForm", () => {
     await user.type(qty, "3");
     expect(within(row()).getByText("$300.00")).toBeInTheDocument();
 
-    await user.type(screen.getByPlaceholderText("0.00"), "10");
+    await user.type(screen.getByLabelText("Tax Rate (%)"), "10");
     expect(screen.getByText("Tax (10%):")).toBeInTheDocument();
     expect(screen.getByText("$30.00")).toBeInTheDocument();
     expect(grandTotal()).toBe("$330.00");
@@ -179,22 +209,23 @@ describe("InvoiceForm", () => {
     expect(m.update).not.toHaveBeenCalled();
   });
 
-  it("adds and removes line items", async () => {
+  it("adds and removes catalog and custom line items", async () => {
     const user = userEvent.setup();
     await renderForm();
     await user.click(screen.getByRole("button", { name: /Add Item/ }));
     expect(screen.getAllByRole("row")).toHaveLength(3);
 
-    const second = screen.getAllByRole("row")[2];
-    const removeButtons = () =>
-      screen
-        .getAllByRole("row")
-        .slice(1)
-        .map((r) => within(r).getAllByRole("button").at(-1));
-    for (const button of removeButtons()) expect(button).toBeEnabled();
+    await user.click(screen.getByRole("button", { name: /Custom Item/ }));
+    expect(screen.getAllByRole("row")).toHaveLength(4);
+    expect(screen.getByLabelText("Item description")).toBeInTheDocument();
 
-    await user.click(within(second).getAllByRole("button").at(-1) as never);
-    expect(screen.getAllByRole("row")).toHaveLength(2);
+    const removeButtons = screen.getAllByRole("button", {
+      name: "Remove line item",
+    });
+    for (const button of removeButtons) expect(button).toBeEnabled();
+
+    await user.click(removeButtons[1]);
+    expect(screen.getAllByRole("row")).toHaveLength(3);
   });
 
   it("treats a cleared number as zero", async () => {
@@ -202,7 +233,7 @@ describe("InvoiceForm", () => {
     await renderForm();
     const row = screen.getAllByRole("row")[1];
     const [qty, price] = within(row).getAllByRole("spinbutton");
-    const tax = screen.getByPlaceholderText("0.00");
+    const tax = screen.getByLabelText("Tax Rate (%)");
 
     await user.type(price, "5");
     await user.clear(qty);
@@ -224,45 +255,132 @@ describe("InvoiceForm", () => {
     expect(qty).toHaveValue(2);
   });
 
-  it("ignores a product id that isn't in the list", async () => {
-    // Select an item whose value has no matching product: only happens
-    // if the list changes under the form, so drive it via a stale option.
+  it("guides zero-client and zero-product users, supports inline creation with auto-select, and allows custom items", async () => {
+    const user = userEvent.setup();
+    const onOptimistic = vi.fn();
+    await renderForm({
+      customersPromise: ok(page<Customer>([])),
+      productsPromise: ok(page<Product>([])),
+      onOptimistic,
+    });
+
+    // Guided zero-customer card + zero-product banner + custom item row ready immediately.
+    expect(
+      screen.getByText(
+        "No customers yet — add your first customer right here to keep going.",
+      ),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        "No saved products yet — add a product to your catalog or use a custom one-off item.",
+      ),
+    ).toBeInTheDocument();
+    expect(screen.getByLabelText("Item description")).toBeInTheDocument();
+
+    // Add first customer inline -> appears immediately and is auto-selected.
+    await user.click(
+      screen.getByRole("button", { name: `Add Customer for ${ORG}` }),
+    );
+    expect(
+      screen.queryByText(
+        "No customers yet — add your first customer right here to keep going.",
+      ),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.getByRole("combobox", { name: "Customer" }),
+    ).toHaveTextContent("Inline Client");
+
+    // Inline "+ New" button stays available next to the select and deduplicates cleanly.
+    await user.click(screen.getByRole("button", { name: `New for ${ORG}` }));
+    expect(
+      screen.getByRole("combobox", { name: "Customer" }),
+    ).toHaveTextContent("Inline Client");
+
+    // Add first product inline -> replaces the empty first row and fills its price.
+    await user.click(
+      screen.getByRole("button", { name: `New Product for ${ORG}` }),
+    );
+    expect(
+      screen.queryByText(
+        "No saved products yet — add a product to your catalog or use a custom one-off item.",
+      ),
+    ).not.toBeInTheDocument();
+    expect(screen.getByLabelText("Unit price")).toHaveValue(75);
+    expect(grandTotal()).toBe("$75.00");
+
+    // Adding a second product inline when no rows are empty appends a new row.
+    await user.click(
+      screen.getByRole("button", { name: `New Product for ${ORG}` }),
+    );
+    expect(screen.getAllByRole("row")).toHaveLength(3);
+    expect(grandTotal()).toBe("$150.00");
+
+    // Adding an empty custom row and then creating a product fills that empty row without disturbing earlier rows.
+    await user.click(screen.getByRole("button", { name: /Custom Item/ }));
+    expect(screen.getAllByRole("row")).toHaveLength(4);
+    await user.click(
+      screen.getByRole("button", { name: `New Product for ${ORG}` }),
+    );
+    expect(screen.getAllByRole("row")).toHaveLength(4);
+    expect(grandTotal()).toBe("$225.00");
+
+    await user.click(screen.getByRole("button", { name: "Create Invoice" }));
+    await waitFor(() => expect(onOptimistic).toHaveBeenCalledOnce());
+    expect(onOptimistic).toHaveBeenCalledWith(
+      expect.objectContaining({
+        customer_id: inlineCustomer.id,
+        customer: inlineCustomer,
+      }),
+    );
+  });
+
+  it("lets a zero-product user submit a custom one-off item directly", async () => {
     const user = userEvent.setup();
     await renderForm({
-      productsPromise: ok(
-        page([consulting], { totalCount: 1, data: [consulting] }),
-      ),
-    });
-    const productSelect = screen.getAllByRole("combobox")[3];
-    await choose(user, productSelect, "Consulting");
-    const price = within(screen.getAllByRole("row")[1]).getAllByRole(
-      "spinbutton",
-    )[1];
-    expect(price).toHaveValue(100);
-  });
-
-  it("offers to add a customer or product when there are none", async () => {
-    await renderForm({
-      customersPromise: ok(page<Customer>([])),
+      customersPromise: ok(page([acme])),
       productsPromise: ok(page<Product>([])),
     });
-    expect(screen.getByText(`Add Customer for ${ORG}`)).toBeInTheDocument();
-    expect(screen.getByText(`Add Product for ${ORG}`)).toBeInTheDocument();
+
+    await choose(
+      user,
+      screen.getByRole("combobox", { name: "Customer" }),
+      "Acme Corp",
+    );
+    await user.type(screen.getByLabelText("Item description"), "Site visit");
+    await user.type(screen.getByLabelText("Unit price"), "125");
+    await user.click(screen.getByRole("button", { name: "Create Invoice" }));
+
+    await waitFor(() =>
+      expect(m.create).toHaveBeenCalledWith({
+        customer_id: acme.id,
+        status: "draft",
+        tax_rate: 0,
+        total_override: null,
+        due_date: null,
+        items: [
+          {
+            product_id: null,
+            description: "Site visit",
+            quantity: 1,
+            unit_price: 125,
+          },
+        ],
+      }),
+    );
   });
 
-  it("treats a customers error like having none", async () => {
-    await renderForm({ customersPromise: fail("down") });
-    expect(screen.getByText(`Add Customer for ${ORG}`)).toBeInTheDocument();
-  });
-
-  it("offers nothing to add without an active organization", async () => {
+  it("treats a customers error like having none and still renders inline CTA when orgId is null", async () => {
     m.orgId = null;
     await renderForm({
-      customersPromise: ok(page<Customer>([])),
+      customersPromise: fail("down"),
       productsPromise: ok(page<Product>([])),
     });
-    expect(screen.queryByText(/Add Customer for/)).not.toBeInTheDocument();
-    expect(screen.queryByText(/Add Product for/)).not.toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: "Add Customer for" }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: "New Product for" }),
+    ).toBeInTheDocument();
   });
 
   it("creates optimistically with the computed total", async () => {
@@ -273,7 +391,7 @@ describe("InvoiceForm", () => {
     const [customerSelect, , , productSelect] = screen.getAllByRole("combobox");
     await choose(user, customerSelect, "Acme Corp");
     await choose(user, productSelect, "Design");
-    await user.type(screen.getByPlaceholderText("0.00"), "50");
+    await user.type(screen.getByLabelText("Tax Rate (%)"), "50");
     await user.click(screen.getByRole("button", { name: "Create Invoice" }));
 
     await waitFor(() => expect(onOptimistic).toHaveBeenCalledOnce());
@@ -375,7 +493,7 @@ describe("InvoiceForm", () => {
     expect(grandTotal()).toBe("$210.00");
   });
 
-  it("keeps an invoice's one-off items and manual total when editing", async () => {
+  it("keeps and lets you edit an invoice's one-off items and manual total", async () => {
     const user = userEvent.setup();
     const existing = fullInvoice({
       total_override: 99,
@@ -389,7 +507,8 @@ describe("InvoiceForm", () => {
       ],
     });
     await renderForm({ initialData: existing });
-    expect(screen.getByText("Call-out fee")).toBeInTheDocument();
+    const descInput = screen.getByLabelText("Item description");
+    expect(descInput).toHaveValue("Call-out fee");
     expect(screen.getByText("(one-off)")).toBeInTheDocument();
     expect(screen.getByLabelText("Manual Total (optional)")).toHaveValue(99);
     await user.click(screen.getByRole("button", { name: "Update Invoice" }));
@@ -507,13 +626,10 @@ describe("InvoiceForm", () => {
     );
   });
 
-  it("shows a disabled spinner button while saving", async () => {
+  it("shows a disabled Saving... button while saving", async () => {
     m.creating = true;
     await renderForm();
-    const submit = screen
-      .getAllByRole("button")
-      .find((b) => b.getAttribute("type") === "submit");
+    const submit = screen.getByRole("button", { name: /Saving/ });
     expect(submit).toBeDisabled();
-    expect(submit).not.toHaveTextContent("Create Invoice");
   });
 });

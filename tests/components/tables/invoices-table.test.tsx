@@ -42,7 +42,7 @@ const pending = invoice({
 });
 
 describe("InvoicesTable", () => {
-  it("says so when there are no invoices", () => {
+  it("shows a guided empty state with a Create Invoice link when empty", () => {
     render(
       <InvoicesTable
         data={[]}
@@ -52,9 +52,45 @@ describe("InvoicesTable", () => {
         setOptimistic={vi.fn()}
       />,
     );
+    expect(screen.getByText("No invoices yet")).toBeInTheDocument();
     expect(
-      screen.getByText("No invoices found for this period."),
+      screen.getByRole("link", { name: "Create Invoice" }),
+    ).toHaveAttribute("href", "/invoices/new");
+  });
+
+  it("renders a custom emptyAction when provided", () => {
+    render(
+      <InvoicesTable
+        data={[]}
+        totalPages={1}
+        currentPage={1}
+        totalCount={0}
+        emptyAction={<button type="button">Custom CTA</button>}
+        setOptimistic={vi.fn()}
+      />,
+    );
+    expect(
+      screen.getByRole("button", { name: "Custom CTA" }),
     ).toBeInTheDocument();
+  });
+
+  it("offers to clear the filter when no invoices match a status filter", async () => {
+    const user = userEvent.setup();
+    const onClearFilter = vi.fn();
+    render(
+      <InvoicesTable
+        data={[]}
+        totalPages={1}
+        currentPage={1}
+        totalCount={3}
+        statusFilter="overdue"
+        onClearFilter={onClearFilter}
+        setOptimistic={vi.fn()}
+      />,
+    );
+    expect(screen.getByText("No overdue invoices found")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Clear filter" }));
+    expect(onClearFilter).toHaveBeenCalledOnce();
   });
 
   it("lists a saved invoice with links, date, total and status", () => {

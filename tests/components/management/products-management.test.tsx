@@ -1,6 +1,6 @@
 import { act, render, screen } from "@testing-library/react";
 import { Suspense } from "react";
-import { describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { ProductsManagement } from "@/components/management/products-management";
 import type { PaginatedValue, Product, Result } from "@/dal/types";
 import { fail, ORG, ok, page, product } from "../helpers-forms/fixtures";
@@ -11,8 +11,12 @@ const captured = vi.hoisted(() => ({
   set: null as null | SetOptimistic,
   add: null as null | ((p: unknown) => void),
   orgId: undefined as undefined | string,
+  authOrgId: "org_auth" as string | null,
 }));
 
+vi.mock("@clerk/nextjs", () => ({
+  useAuth: () => ({ orgId: captured.authOrgId }),
+}));
 vi.mock("@/components/create-product-dialog", () => ({
   CreateProductDialog: (p: {
     orgId?: string;
@@ -65,6 +69,10 @@ async function renderIt(promise: Promise<Result<PaginatedValue<Product>>>) {
 
 const names = () => screen.getAllByRole("listitem").map((li) => li.textContent);
 
+beforeEach(() => {
+  captured.authOrgId = "org_auth";
+});
+
 describe("ProductsManagement", () => {
   it("shows the load error", async () => {
     await renderIt(fail("db down"));
@@ -89,10 +97,14 @@ describe("ProductsManagement", () => {
     expect(captured.orgId).toBe(ORG);
   });
 
-  it("falls back to no org, page 1 of 1 and zero products", async () => {
+  it("falls back to auth orgId, then empty org, page 1 of 1 and zero products", async () => {
     await renderIt(ok({ data: [] } as unknown as PaginatedValue<Product>));
-    expect(captured.orgId).toBeUndefined();
+    expect(captured.orgId).toBe("org_auth");
     expect(screen.getByText("0 total, page 1/1")).toBeInTheDocument();
+
+    captured.authOrgId = null;
+    await renderIt(ok({ data: [] } as unknown as PaginatedValue<Product>));
+    expect(captured.orgId).toBe("");
   });
 
   it("adds a new product to the top optimistically", async () => {

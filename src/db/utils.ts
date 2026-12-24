@@ -214,7 +214,10 @@ export async function deleteOrgData(orgId: string) {
   const sql = neon(process.env.DATABASE_URL);
 
   try {
-    // Delete invoices first, which cascades to invoice_items
+    // Delete quotes first, which cascades to quote_items
+    await sql`DELETE FROM quotes WHERE org_id = ${orgId}`;
+
+    // Delete invoices next, which cascades to invoice_items
     await sql`DELETE FROM invoices WHERE org_id = ${orgId}`;
 
     // Delete products and customers

@@ -1,9 +1,11 @@
 import type {
   Customer,
   FullInvoice,
+  FullQuote,
   Invoice,
   PaginatedValue,
   Product,
+  Quote,
   Result,
 } from "@/dal/types";
 
@@ -46,6 +48,40 @@ export const fullInvoice = (over: Partial<FullInvoice> = {}): FullInvoice => ({
     {
       id: "44444444-4444-4444-8444-444444444444",
       invoice_id: invoice().id,
+      product_id: product().id,
+      quantity: 2,
+      unit_price: 100,
+      product: product(),
+    },
+  ],
+  ...over,
+});
+
+export const quote = (over: Partial<Quote> = {}): Quote => ({
+  id: "77777777-7777-4777-8777-777777777777",
+  customer_id: customer().id,
+  total: 250,
+  tax_rate: 0,
+  status: "draft",
+  org_id: ORG,
+  created_at: "2026-01-15T12:00:00.000Z",
+  valid_until: null,
+  notes: null,
+  quote_number: null,
+  quote_prefix: null,
+  converted_invoice_id: null,
+  converted_at: null,
+  customer: customer(),
+  ...over,
+});
+
+export const fullQuote = (over: Partial<FullQuote> = {}): FullQuote => ({
+  ...quote(),
+  customer: customer(),
+  items: [
+    {
+      id: "88888888-8888-4888-8888-888888888888",
+      quote_id: quote().id,
       product_id: product().id,
       quantity: 2,
       unit_price: 100,

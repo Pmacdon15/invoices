@@ -78,16 +78,29 @@ export function InvoicesManagement({
       return invoice.status === statusFilter;
     }) ?? [];
 
+  const createDialog = (
+    <CreateInvoiceDialog
+      customersPromise={customersPromise}
+      productsPromise={productsPromise}
+      onOptimistic={(newInvoice) => {
+        setOptimistic({ type: "add", payload: newInvoice });
+      }}
+    />
+  );
+
   return (
     <div className="space-y-8">
-      <div className="flex justify-between items-end gap-4">
+      <div className="flex flex-col gap-4 sm:flex-row sm:justify-between sm:items-end">
         <div className="flex flex-col gap-2">
           <p className="text-muted-foreground">
             Managing your billing and payments.
           </p>
           <div className="flex items-center gap-2">
             <Select value={statusFilter} onValueChange={setStatusFilter}>
-              <SelectTrigger className="w-[150px]">
+              <SelectTrigger
+                className="w-[150px]"
+                aria-label="Filter by status"
+              >
                 <SelectValue placeholder="Filter by status" />
               </SelectTrigger>
               <SelectContent>
@@ -100,13 +113,7 @@ export function InvoicesManagement({
             </Select>
           </div>
         </div>
-        <CreateInvoiceDialog
-          customersPromise={customersPromise}
-          productsPromise={productsPromise}
-          onOptimistic={(newInvoice) => {
-            setOptimistic({ type: "add", payload: newInvoice });
-          }}
-        />
+        {createDialog}
       </div>
 
       <InvoicesTable
@@ -114,6 +121,9 @@ export function InvoicesManagement({
         totalPages={data?.totalPages ?? 1}
         currentPage={data?.currentPage ?? 1}
         totalCount={optimisticState?.totalCount ?? 0}
+        statusFilter={statusFilter}
+        onClearFilter={() => setStatusFilter("all")}
+        emptyAction={createDialog}
         setOptimistic={setOptimistic}
       />
     </div>

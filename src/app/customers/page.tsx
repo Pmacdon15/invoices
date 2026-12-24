@@ -14,7 +14,7 @@ export default function CustomersPage(props: PageProps<"/customers">) {
 
   return (
     <div className="container mx-auto py-10 px-4 space-y-6">
-      <div className="flex justify-between items-center">
+      <div className="flex flex-col gap-3 sm:flex-row sm:justify-between sm:items-center">
         <h1 className="text-3xl font-bold">Customers</h1>
         <Suspense>
           <SearchSelector

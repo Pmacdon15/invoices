@@ -45,6 +45,8 @@ vi.mock("@/components/tables/invoices-table", () => ({
     totalPages: number;
     currentPage: number;
     totalCount: number;
+    statusFilter?: string;
+    onClearFilter?: () => void;
     setOptimistic: SetOptimistic;
   }) => {
     captured.set = p.setOptimistic;
@@ -53,6 +55,11 @@ vi.mock("@/components/tables/invoices-table", () => ({
         <p>
           {p.totalCount} total, page {p.currentPage}/{p.totalPages}
         </p>
+        {p.statusFilter && p.statusFilter !== "all" && p.onClearFilter && (
+          <button type="button" onClick={p.onClearFilter}>
+            Clear filter
+          </button>
+        )}
         <ul>
           {p.data.map((x) => (
             <li key={x.id}>
@@ -127,10 +134,7 @@ describe("InvoicesManagement", () => {
     await user.click(await screen.findByRole("option", { name: "Draft" }));
     expect(rows()).toEqual(["inv-draft:draft"]);
 
-    await user.click(screen.getByRole("combobox"));
-    await user.click(
-      await screen.findByRole("option", { name: "All Statuses" }),
-    );
+    await user.click(screen.getByRole("button", { name: "Clear filter" }));
     expect(rows()).toEqual([
       "inv-draft:draft",
       "inv-sent:sent",

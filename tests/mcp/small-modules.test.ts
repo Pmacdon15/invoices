@@ -119,6 +119,15 @@ describe("results", () => {
       ["invoice-inv_1", { expire: 0 }],
     ]);
     mocks.revalidateTag.mockClear();
+    invalidate("org_1", ["quotes", "invoices", "stats"], "inv_2", "quo_1");
+    expect(mocks.revalidateTag.mock.calls).toEqual([
+      ["quotes-org_1", { expire: 0 }],
+      ["invoices-org_1", { expire: 0 }],
+      ["stats-org_1", { expire: 0 }],
+      ["invoice-inv_2", { expire: 0 }],
+      ["quote-quo_1", { expire: 0 }],
+    ]);
+    mocks.revalidateTag.mockClear();
     invalidate("org_1", ["customers"]);
     expect(mocks.revalidateTag.mock.calls).toEqual([
       ["customers-org_1", { expire: 0 }],
@@ -133,6 +142,7 @@ describe("prompts", () => {
     const names = registerPrompt.mock.calls.map((c) => c[0]);
     expect(names).toEqual([
       "new_invoice",
+      "new_quote",
       "unpaid_invoices",
       "send_invoice",
       "monthly_summary",
@@ -144,20 +154,28 @@ describe("prompts", () => {
         ).messages[0].content.text,
     );
     expect(texts[0]).toContain("ask me whether to add it");
-    expect(texts[1]).toContain("status 'sent'");
-    expect(texts[2]).toContain("only send it after I confirm");
-    expect(texts[3]).toContain("get_stats");
+    expect(texts[1]).toContain("draft quote");
+    expect(texts[2]).toContain("status 'sent'");
+    expect(texts[3]).toContain("only send it after I confirm");
+    expect(texts[4]).toContain("get_stats");
     expect(
       PROMPTS.new_invoice({ details: "Acme, 2h consulting" }).messages[0]
         .content.text,
     ).toContain("for: Acme, 2h consulting");
     expect(
+      PROMPTS.new_quote({ details: "Acme, roof repair" }).messages[0].content
+        .text,
+    ).toContain("for: Acme, roof repair");
+    expect(
       PROMPTS.send_invoice({ invoice: "Acme" }).messages[0].content.text,
     ).toContain('"Acme"');
   });
 
-  it("tells every client to confirm before sending", () => {
+  it("tells every client to confirm before sending, deleting or converting", () => {
     expect(MCP_INSTRUCTIONS).toContain("confirm: true");
     expect(MCP_INSTRUCTIONS).toContain("ask before adding them");
+    expect(MCP_INSTRUCTIONS).toContain("send_quote");
+    expect(MCP_INSTRUCTIONS).toContain("delete_quote");
+    expect(MCP_INSTRUCTIONS).toContain("convert_quote_to_invoice");
   });
 });

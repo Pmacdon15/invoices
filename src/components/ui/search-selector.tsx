@@ -13,6 +13,7 @@ import {
   PopoverTrigger,
 } from "@/components/ui/popover";
 import { formatInvoiceNumber } from "@/lib/invoice-number";
+import { formatQuoteNumber } from "@/lib/quote-number";
 
 interface SearchSelectorItem {
   id: string;
@@ -26,6 +27,8 @@ interface SearchSelectorItem {
   status?: string;
   invoice_number?: number | null;
   invoice_prefix?: string | null;
+  quote_number?: number | null;
+  quote_prefix?: string | null;
 }
 
 interface SearchSelectorProps {
@@ -129,14 +132,18 @@ export function SearchSelector({
       );
     }
     if (item.customer) {
-      const number = formatInvoiceNumber(
-        item.invoice_number,
-        item.invoice_prefix,
-      );
+      const isQuote =
+        apiEndpoint.includes("quotes") ||
+        item.quote_number !== undefined ||
+        item.quote_prefix !== undefined;
+      const number = isQuote
+        ? formatQuoteNumber(item.quote_number, item.quote_prefix)
+        : formatInvoiceNumber(item.invoice_number, item.invoice_prefix);
+      const label = isQuote ? "Quote" : "Invoice";
       return (
         <div className="flex flex-col">
           <div className="font-medium">
-            Invoice {number ? `${number} ` : ""}for {item.customer.name}
+            {label} {number ? `${number} ` : ""}for {item.customer.name}
           </div>
           <div className="text-xs text-muted-foreground">
             ${Number(item.total).toFixed(2)} - {item.status}

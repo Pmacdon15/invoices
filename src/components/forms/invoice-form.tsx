@@ -2,8 +2,8 @@
 
 import { useAuth } from "@clerk/nextjs";
 import { useForm } from "@tanstack/react-form";
-import { Loader2, Plus, Trash2 } from "lucide-react";
-import { startTransition, use, useState } from "react";
+import { Loader2, Plus, Trash2, UserPlus } from "lucide-react";
+import { startTransition, use, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import {
   Card,
@@ -45,6 +45,11 @@ import { useCreateInvoice, useUpdateInvoice } from "@/mutations/invoices";
 import { CreateCustomerDialog } from "../create-customer-dialog";
 import { CreateProductDialog } from "../create-product-dialog";
 
+type RowMeta = {
+  key: string;
+  mode: "catalog" | "custom";
+};
+
 interface InvoiceFormProps {
   customersPromise: Promise<Result<PaginatedValue<Customer>>>;
   productsPromise: Promise<Result<PaginatedValue<Product>>>;
@@ -69,6 +74,24 @@ export function InvoiceForm({
   const { data: customers, error: customerError } = use(customersPromise);
   const { data: products, error: productsError } = use(productsPromise);
 
+  const [addedCustomers, setAddedCustomers] = useState<Customer[]>([]);
+  const [addedProducts, setAddedProducts] = useState<Product[]>([]);
+
+  const initialCustomers = customerError === null ? customers.data : [];
+  const initialProducts = productsError === null ? products.data : [];
+
+  const addedCustomerIds = new Set(addedCustomers.map((c) => c.id));
+  const availableCustomers = [
+    ...addedCustomers,
+    ...initialCustomers.filter((c) => !addedCustomerIds.has(c.id)),
+  ];
+
+  const addedProductIds = new Set(addedProducts.map((p) => p.id));
+  const availableProducts = [
+    ...addedProducts,
+    ...initialProducts.filter((p) => !addedProductIds.has(p.id)),
+  ];
+
   // Net terms count from the invoice date: the day it was made, or today.
   const invoiceDate = toIsoDate(
     initialData ? new Date(initialData.created_at) : new Date(),
@@ -76,6 +99,22 @@ export function InvoiceForm({
   const [terms, setTerms] = useState<PaymentTerms>(() =>
     termsForDueDate(initialData?.due_date, invoiceDate),
   );
+
+  const initialHasProducts = initialProducts.length > 0;
+  const [rowMeta, setRowMeta] = useState<RowMeta[]>(() =>
+    initialData
+      ? initialData.items.map((item, idx) => ({
+          key: `row-${idx}`,
+          mode: !item.product_id && item.description ? "custom" : "catalog",
+        }))
+      : [
+          {
+            key: "row-0",
+            mode: initialHasProducts ? "catalog" : "custom",
+          },
+        ],
+  );
+  const nextRowIdRef = useRef(rowMeta.length);
 
   const form = useForm({
     defaultValues: initialData
@@ -98,13 +137,21 @@ export function InvoiceForm({
           tax_rate: 0,
           total_override: null,
           due_date: null,
-          items: [{ product_id: "", quantity: 1, unit_price: 0 }],
+          items: initialHasProducts
+            ? [{ product_id: "", quantity: 1, unit_price: 0 }]
+            : [
+                {
+                  product_id: null,
+                  description: "",
+                  quantity: 1,
+                  unit_price: 0,
+                },
+              ],
         } as CreateInvoiceInput),
     validators: {
       onSubmit: ({ value }) => {
         const result = CreateInvoiceSchema.safeParse(value);
         if (!result.success) {
-          console.log("error message: ", result.error.issues);
           return result.error.issues[0].message;
         }
         return undefined;
@@ -113,7 +160,7 @@ export function InvoiceForm({
 
     onSubmit: async ({ value }) => {
       if (onOptimistic) {
-        const selectedCustomer = customers?.data?.find(
+        const selectedCustomer = availableCustomers.find(
           (c) => c.id === value.customer_id,
         );
         // Validation has passed, so quantity, price and tax are all set.
@@ -170,8 +217,78 @@ export function InvoiceForm({
     );
   }
 
+  const resolvedOrgId = orgId ?? "";
+
+  const handleCustomerCreated = (created: Customer) => {
+    setAddedCustomers((prev) => [
+      created,
+      ...prev.filter((c) => c.id !== created.id),
+    ]);
+    form.setFieldValue("customer_id", created.id);
+  };
+
+  const handleProductCreated = (created: Product) => {
+    setAddedProducts((prev) => [
+      created,
+      ...prev.filter((p) => p.id !== created.id),
+    ]);
+    const currentItems = form.getFieldValue("items");
+    const emptyIdx = currentItems.findIndex(
+      (item) => !item.product_id && !item.description?.trim(),
+    );
+    if (emptyIdx !== -1) {
+      setRowMeta((prev) =>
+        prev.map((meta, idx) =>
+          idx === emptyIdx ? { ...meta, mode: "catalog" } : meta,
+        ),
+      );
+      form.setFieldValue(`items[${emptyIdx}].product_id`, created.id);
+      form.setFieldValue(`items[${emptyIdx}].description`, null);
+      form.setFieldValue(
+        `items[${emptyIdx}].unit_price`,
+        Number(created.price),
+      );
+    } else {
+      const key = `row-${nextRowIdRef.current++}`;
+      setRowMeta((prev) => [...prev, { key, mode: "catalog" }]);
+      form.pushFieldValue("items", {
+        product_id: created.id,
+        description: null,
+        quantity: 1,
+        unit_price: Number(created.price),
+      });
+    }
+  };
+
+  const addCatalogItem = () => {
+    const key = `row-${nextRowIdRef.current++}`;
+    setRowMeta((prev) => [...prev, { key, mode: "catalog" }]);
+    form.pushFieldValue("items", {
+      product_id: "",
+      quantity: 1,
+      unit_price: 0,
+    });
+  };
+
+  const addCustomItem = () => {
+    const key = `row-${nextRowIdRef.current++}`;
+    setRowMeta((prev) => [...prev, { key, mode: "custom" }]);
+    form.pushFieldValue("items", {
+      product_id: null,
+      description: "",
+      quantity: 1,
+      unit_price: 0,
+    });
+  };
+
+  const removeItem = (index: number) => {
+    setRowMeta((prev) => prev.filter((_, idx) => idx !== index));
+    form.removeFieldValue("items", index);
+  };
+
   const content = (
     <form
+      noValidate
       onSubmit={(e) => {
         e.preventDefault();
         e.stopPropagation();
@@ -182,7 +299,10 @@ export function InvoiceForm({
         <form.Subscribe selector={(state) => state.errors}>
           {(errors) =>
             errors.length > 0 ? (
-              <div className="p-3 rounded-md bg-destructive/10 text-destructive text-sm border border-destructive/20 animate-in fade-in slide-in-from-top-1">
+              <div
+                role="alert"
+                className="p-3 rounded-md bg-destructive/10 text-destructive text-sm border border-destructive/20 animate-in fade-in slide-in-from-top-1"
+              >
                 <p className="font-semibold mb-1">
                   Please fix the following issues:
                 </p>
@@ -199,34 +319,47 @@ export function InvoiceForm({
         <div className="grid grid-cols-1 md:grid-cols-2 gap-8">
           {/* Customer Selection */}
           <div className="space-y-4">
-            <Label className="text-base font-semibold">Customer</Label>
-            {Number(customers?.totalCount) > 0 ? (
+            <Label htmlFor="customer_id" className="text-base font-semibold">
+              Customer
+            </Label>
+            {availableCustomers.length > 0 ? (
               <form.Field name="customer_id">
                 {(field) => (
                   <div className="space-y-1">
-                    <Select
-                      onValueChange={field.handleChange}
-                      value={field.state.value || ""}
-                    >
-                      <SelectTrigger
-                        className={
-                          /* v8 ignore next -- @preserve */
-                          field.state.meta.errors.length
-                            ? "border-destructive"
-                            : ""
-                        }
-                      >
-                        <SelectValue placeholder="Select a customer" />
-                      </SelectTrigger>
-                      <SelectContent>
-                        {customerError === null &&
-                          customers.data?.map((customer) => (
-                            <SelectItem key={customer.id} value={customer.id}>
-                              {customer.name}
-                            </SelectItem>
-                          ))}
-                      </SelectContent>
-                    </Select>
+                    <div className="flex items-center gap-2">
+                      <div className="flex-1">
+                        <Select
+                          onValueChange={field.handleChange}
+                          value={field.state.value || ""}
+                        >
+                          <SelectTrigger
+                            id="customer_id"
+                            className={
+                              /* v8 ignore next -- @preserve */
+                              field.state.meta.errors.length
+                                ? "border-destructive"
+                                : ""
+                            }
+                          >
+                            <SelectValue placeholder="Select a customer" />
+                          </SelectTrigger>
+                          <SelectContent>
+                            {availableCustomers.map((customer) => (
+                              <SelectItem key={customer.id} value={customer.id}>
+                                {customer.name}
+                              </SelectItem>
+                            ))}
+                          </SelectContent>
+                        </Select>
+                      </div>
+                      <CreateCustomerDialog
+                        orgId={resolvedOrgId}
+                        triggerLabel="New"
+                        triggerVariant="outline"
+                        triggerSize="sm"
+                        onCreated={handleCustomerCreated}
+                      />
+                    </div>
                     {/* Only a form-level validator runs, so field errors stay empty. */}
                     {/* v8 ignore start -- @preserve */}
                     {field.state.meta.errors.length > 0 && (
@@ -239,7 +372,26 @@ export function InvoiceForm({
                 )}
               </form.Field>
             ) : (
-              orgId && <CreateCustomerDialog orgId={orgId} />
+              <div className="flex flex-col gap-3 rounded-lg border border-dashed bg-muted/20 p-4">
+                <div className="flex items-start gap-3">
+                  <UserPlus className="h-5 w-5 text-muted-foreground shrink-0 mt-0.5" />
+                  <div className="space-y-1">
+                    <p className="text-sm font-medium">No customers yet</p>
+                    <p className="text-xs text-muted-foreground">
+                      No customers yet — add your first customer right here to
+                      keep going.
+                    </p>
+                  </div>
+                </div>
+                <div>
+                  <CreateCustomerDialog
+                    orgId={resolvedOrgId}
+                    triggerLabel="Add Customer"
+                    triggerSize="sm"
+                    onCreated={handleCustomerCreated}
+                  />
+                </div>
+              </div>
             )}
           </div>
 
@@ -250,7 +402,10 @@ export function InvoiceForm({
               <form.Field name="status">
                 {(field) => (
                   <div className="space-y-1">
-                    <Label className="text-xs uppercase text-muted-foreground font-bold tracking-wider">
+                    <Label
+                      htmlFor="invoice_status"
+                      className="text-xs uppercase text-muted-foreground font-bold tracking-wider"
+                    >
                       Status
                     </Label>
                     <Select
@@ -259,7 +414,7 @@ export function InvoiceForm({
                       }
                       value={field.state.value}
                     >
-                      <SelectTrigger>
+                      <SelectTrigger id="invoice_status">
                         <SelectValue placeholder="Select status" />
                       </SelectTrigger>
                       <SelectContent>
@@ -275,19 +430,26 @@ export function InvoiceForm({
               <form.Field name="tax_rate">
                 {(field) => (
                   <div className="space-y-1">
-                    <Label className="text-xs uppercase text-muted-foreground font-bold tracking-wider">
+                    <Label
+                      htmlFor="tax_rate"
+                      className="text-xs uppercase text-muted-foreground font-bold tracking-wider"
+                    >
                       Tax Rate (%)
                     </Label>
                     <Input
+                      id="tax_rate"
                       type="number"
                       min="0"
                       max="100"
                       step="0.01"
+                      inputMode="decimal"
                       placeholder="0.00"
                       value={field.state.value === 0 ? "" : field.state.value}
                       onChange={(e) => {
                         const val = e.target.value;
-                        field.handleChange(val === "" ? 0 : Number(val));
+                        field.handleChange(
+                          val === "" ? 0 : Math.max(0, Number(val)),
+                        );
                       }}
                     />
                   </div>
@@ -308,11 +470,14 @@ export function InvoiceForm({
                       type="number"
                       min="0"
                       step="0.01"
+                      inputMode="decimal"
                       placeholder="Calculated from items and tax"
                       value={field.state.value ?? ""}
                       onChange={(e) => {
                         const val = e.target.value;
-                        field.handleChange(val === "" ? null : Number(val));
+                        field.handleChange(
+                          val === "" ? null : Math.max(0, Number(val)),
+                        );
                       }}
                     />
                   </div>
@@ -382,181 +547,273 @@ export function InvoiceForm({
 
         {/* Line Items Section */}
         <div className="space-y-4">
-          <div className="flex items-center justify-between border-b pb-2">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b pb-2">
             <h3 className="text-lg font-semibold">Line Items</h3>
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              onClick={() =>
-                form.pushFieldValue("items", {
-                  product_id: "",
-                  quantity: 1,
-                  unit_price: 0,
-                })
-              }
-              className="hover:bg-primary/5 border-primary/20 text-primary"
-            >
-              <Plus className="h-4 w-4 mr-2" /> Add Item
-            </Button>
+            <div className="flex flex-wrap items-center gap-2">
+              {availableProducts.length > 0 && (
+                <CreateProductDialog
+                  orgId={resolvedOrgId}
+                  triggerLabel="New Product"
+                  triggerVariant="outline"
+                  triggerSize="sm"
+                  onCreated={handleProductCreated}
+                />
+              )}
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={addCustomItem}
+              >
+                <Plus className="h-4 w-4 mr-1.5" /> Custom Item
+              </Button>
+              {availableProducts.length > 0 && (
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={addCatalogItem}
+                  className="hover:bg-primary/5 border-primary/20 text-primary"
+                >
+                  <Plus className="h-4 w-4 mr-1.5" /> Add Item
+                </Button>
+              )}
+            </div>
           </div>
+
+          {availableProducts.length === 0 && (
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 rounded-lg border border-dashed bg-muted/20 p-3 text-sm">
+              <p className="text-muted-foreground">
+                No saved products yet — add a product to your catalog or use a
+                custom one-off item.
+              </p>
+              <CreateProductDialog
+                orgId={resolvedOrgId}
+                triggerLabel="New Product"
+                triggerVariant="outline"
+                triggerSize="sm"
+                onCreated={handleProductCreated}
+              />
+            </div>
+          )}
 
           <div className="border rounded-xl overflow-hidden shadow-sm">
             <table className="w-full text-sm">
               <thead className="bg-muted/50 border-b">
                 <tr className="hidden md:table-row">
                   <th className="px-4 py-3 text-left font-semibold text-muted-foreground">
-                    Product
+                    Product / Item
                   </th>
                   <th className="px-4 py-3 text-left font-semibold text-muted-foreground w-24">
                     Qty
                   </th>
-                  <th className="px-4 py-3 text-left font-semibold text-muted-foreground w-32">
-                    Price
+                  <th className="px-4 py-3 text-left font-semibold text-muted-foreground w-36">
+                    Unit Price
                   </th>
                   <th className="px-4 py-3 text-right font-semibold text-muted-foreground w-32">
                     Total
                   </th>
-                  <th className="px-4 py-3 w-12 text-center"></th>
+                  <th className="px-4 py-3 w-12 text-center" />
                 </tr>
               </thead>
               <tbody className="divide-y bg-card">
                 <form.Field name="items" mode="array">
                   {(field) => (
                     <>
-                      {field.state.value.map((value, i) => (
-                        <tr
-                          key={value.product_id || `row-${i}`}
-                          className="flex flex-col md:table-row p-4 md:p-0 border-b md:border-0 relative"
-                        >
-                          <td className="md:px-4 md:py-3 py-2">
-                            {!value.product_id && value.description ? (
-                              <span className="block md:px-3 font-medium">
-                                {value.description}
-                                <span className="ml-2 text-xs text-muted-foreground">
-                                  (one-off)
+                      {field.state.value.map((_, i) => {
+                        const meta = rowMeta[i];
+                        return (
+                          <tr
+                            key={meta.key}
+                            className="flex flex-col md:table-row p-4 md:p-0 border-b md:border-0 relative gap-2"
+                          >
+                            <td className="md:px-4 md:py-3 py-1">
+                              {meta.mode === "custom" ? (
+                                <div className="space-y-1">
+                                  <span className="text-xs font-medium text-muted-foreground md:hidden">
+                                    Item Description
+                                  </span>
+                                  <form.Field name={`items[${i}].description`}>
+                                    {(subField) => (
+                                      <div className="flex items-center gap-2">
+                                        <Input
+                                          aria-label="Item description"
+                                          placeholder="Custom item description"
+                                          value={subField.state.value ?? ""}
+                                          onChange={(e) =>
+                                            subField.handleChange(
+                                              e.target.value,
+                                            )
+                                          }
+                                        />
+                                        <span className="text-xs text-muted-foreground shrink-0">
+                                          (one-off)
+                                        </span>
+                                      </div>
+                                    )}
+                                  </form.Field>
+                                </div>
+                              ) : (
+                                <div className="space-y-1">
+                                  <span className="text-xs font-medium text-muted-foreground md:hidden">
+                                    Product
+                                  </span>
+                                  <form.Field name={`items[${i}].product_id`}>
+                                    {(subField) => (
+                                      <Select
+                                        onValueChange={(val) => {
+                                          subField.handleChange(val);
+                                          const product =
+                                            availableProducts.find(
+                                              (p) => p.id === val,
+                                            );
+                                          // Only listed products can be picked.
+                                          /* v8 ignore next -- @preserve */
+                                          if (product) {
+                                            form.setFieldValue(
+                                              `items[${i}].unit_price`,
+                                              Number(product.price),
+                                            );
+                                          }
+                                        }}
+                                        value={subField.state.value ?? ""}
+                                      >
+                                        <SelectTrigger>
+                                          <SelectValue placeholder="Select product" />
+                                        </SelectTrigger>
+                                        <SelectContent>
+                                          {availableProducts.map((product) => (
+                                            <SelectItem
+                                              key={product.id}
+                                              value={product.id}
+                                            >
+                                              {product.name}
+                                            </SelectItem>
+                                          ))}
+                                        </SelectContent>
+                                      </Select>
+                                    )}
+                                  </form.Field>
+                                </div>
+                              )}
+                            </td>
+                            <td className="md:px-4 md:py-3 py-1">
+                              <div className="space-y-1">
+                                <span className="text-xs font-medium text-muted-foreground md:hidden">
+                                  Qty
                                 </span>
-                              </span>
-                            ) : products.totalCount > 0 ? (
-                              <form.Field name={`items[${i}].product_id`}>
-                                {(subField) => (
-                                  <Select
-                                    onValueChange={(val) => {
-                                      subField.handleChange(val);
-                                      const product = products.data?.find(
-                                        (p) => p.id === val,
-                                      );
-                                      // Only listed products can be picked.
-                                      /* v8 ignore next -- @preserve */
-                                      if (product) {
-                                        form.setFieldValue(
-                                          `items[${i}].unit_price`,
-                                          Number(product.price),
-                                        );
+                                <form.Field name={`items[${i}].quantity`}>
+                                  {(subField) => (
+                                    <Input
+                                      type="number"
+                                      min="1"
+                                      inputMode="numeric"
+                                      aria-label="Quantity"
+                                      placeholder="1"
+                                      value={
+                                        subField.state.value === 0
+                                          ? ""
+                                          : subField.state.value
                                       }
-                                    }}
-                                    value={subField.state.value ?? ""}
-                                  >
-                                    <SelectTrigger className="border-none shadow-none focus:ring-0 px-0 md:px-3 rounded-none bg-transparent">
-                                      <SelectValue placeholder="Select product" />
-                                    </SelectTrigger>
-                                    <SelectContent>
-                                      {products.data?.map((product) => (
-                                        <SelectItem
-                                          key={product.id}
-                                          value={product.id}
-                                        >
-                                          {product.name}
-                                        </SelectItem>
-                                      ))}
-                                    </SelectContent>
-                                  </Select>
-                                )}
-                              </form.Field>
-                            ) : (
-                              orgId && <CreateProductDialog orgId={orgId} />
-                            )}
-                          </td>
-                          <td className="md:px-4 md:py-3 py-2">
-                            <form.Field name={`items[${i}].quantity`}>
-                              {(subField) => (
-                                <Input
-                                  type="number"
-                                  className="border-none shadow-none focus:ring-0 bg-transparent"
-                                  value={
-                                    subField.state.value === 0
-                                      ? ""
-                                      : subField.state.value
-                                  }
-                                  onChange={(e) => {
-                                    const val = e.target.value;
-                                    subField.handleChange(
-                                      val === "" ? 0 : Number(val),
-                                    );
-                                  }}
-                                  onBlur={() => {
-                                    if (!subField.state.value)
-                                      subField.handleChange(0);
-                                  }}
-                                />
-                              )}
-                            </form.Field>
-                          </td>
-                          <td className="md:px-4 md:py-3 py-2">
-                            <form.Field name={`items[${i}].unit_price`}>
-                              {(subField) => (
-                                <Input
-                                  type="number"
-                                  className="border-none shadow-none focus:ring-0 bg-transparent"
-                                  value={
-                                    subField.state.value === 0
-                                      ? ""
-                                      : subField.state.value
-                                  }
-                                  onChange={(e) => {
-                                    const val = e.target.value;
-                                    subField.handleChange(
-                                      val === "" ? 0 : Number(val),
-                                    );
-                                  }}
-                                  onBlur={() => {
-                                    if (!subField.state.value)
-                                      subField.handleChange(0);
-                                  }}
-                                />
-                              )}
-                            </form.Field>
-                          </td>
-                          <td className="md:px-4 md:py-3 py-2 text-right font-semibold">
-                            <form.Subscribe
-                              selector={(state) => state.values.items[i]}
-                            >
-                              {(item) => (
-                                <>
-                                  {new Intl.NumberFormat("en-US", {
-                                    style: "currency",
-                                    currency: "USD",
-                                  }).format(
-                                    (item?.quantity || 0) *
-                                      (item?.unit_price || 0),
+                                      onChange={(e) => {
+                                        const val = e.target.value;
+                                        subField.handleChange(
+                                          val === ""
+                                            ? 0
+                                            : Math.max(0, Number(val)),
+                                        );
+                                      }}
+                                      onBlur={() => {
+                                        if (!subField.state.value)
+                                          subField.handleChange(0);
+                                      }}
+                                    />
                                   )}
-                                </>
-                              )}
-                            </form.Subscribe>
-                          </td>
-                          <td className="p-2 text-center">
-                            <Button
-                              type="button"
-                              variant="ghost"
-                              size="icon"
-                              onClick={() => form.removeFieldValue("items", i)}
-                              disabled={field.state.value.length === 1}
-                            >
-                              <Trash2 className="h-4 w-4 text-destructive" />
-                            </Button>
-                          </td>
-                        </tr>
-                      ))}
+                                </form.Field>
+                              </div>
+                            </td>
+                            <td className="md:px-4 md:py-3 py-1">
+                              <div className="space-y-1">
+                                <span className="text-xs font-medium text-muted-foreground md:hidden">
+                                  Unit Price
+                                </span>
+                                <form.Field name={`items[${i}].unit_price`}>
+                                  {(subField) => (
+                                    <div className="relative">
+                                      <span
+                                        aria-hidden="true"
+                                        className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-sm text-muted-foreground"
+                                      >
+                                        $
+                                      </span>
+                                      <Input
+                                        type="number"
+                                        min="0"
+                                        step="0.01"
+                                        inputMode="decimal"
+                                        aria-label="Unit price"
+                                        placeholder="0.00"
+                                        className="pl-7"
+                                        value={
+                                          subField.state.value === 0
+                                            ? ""
+                                            : subField.state.value
+                                        }
+                                        onChange={(e) => {
+                                          const val = e.target.value;
+                                          subField.handleChange(
+                                            val === ""
+                                              ? 0
+                                              : Math.max(0, Number(val)),
+                                          );
+                                        }}
+                                        onBlur={() => {
+                                          if (!subField.state.value)
+                                            subField.handleChange(0);
+                                        }}
+                                      />
+                                    </div>
+                                  )}
+                                </form.Field>
+                              </div>
+                            </td>
+                            <td className="md:px-4 md:py-3 py-1 md:text-right font-semibold">
+                              <div className="flex items-center justify-between md:block">
+                                <span className="text-xs font-medium text-muted-foreground md:hidden">
+                                  Line Total
+                                </span>
+                                <form.Subscribe
+                                  selector={(state) => state.values.items[i]}
+                                >
+                                  {(item) => (
+                                    <span>
+                                      {new Intl.NumberFormat("en-US", {
+                                        style: "currency",
+                                        currency: "USD",
+                                      }).format(
+                                        (item?.quantity || 0) *
+                                          (item?.unit_price || 0),
+                                      )}
+                                    </span>
+                                  )}
+                                </form.Subscribe>
+                              </div>
+                            </td>
+                            <td className="p-2 text-center">
+                              <Button
+                                type="button"
+                                variant="ghost"
+                                size="icon"
+                                aria-label="Remove line item"
+                                onClick={() => removeItem(i)}
+                                disabled={field.state.value.length === 1}
+                              >
+                                <Trash2 className="h-4 w-4 text-destructive" />
+                              </Button>
+                            </td>
+                          </tr>
+                        );
+                      })}
                     </>
                   )}
                 </form.Field>
@@ -636,7 +893,10 @@ export function InvoiceForm({
       >
         <Button type="submit" size="lg" disabled={isPending}>
           {isPending ? (
-            <Loader2 className="mr-2 h-5 w-5 animate-spin" />
+            <>
+              <Loader2 className="mr-2 h-5 w-5 animate-spin" />
+              Saving...
+            </>
           ) : initialData ? (
             "Update Invoice"
           ) : (
