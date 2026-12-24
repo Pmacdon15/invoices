@@ -26,6 +26,11 @@ const mocks = vi.hoisted(() => ({
     createInvoiceDb: vi.fn(),
     getMonthlyInvoiceCount: vi.fn(),
     sendInvoiceDb: vi.fn(),
+    loadQuoteByIdDb: vi.fn(),
+    fetchingQuotesDb: vi.fn(),
+    createQuoteDb: vi.fn(),
+    sendQuoteDb: vi.fn(),
+    convertQuoteToInvoiceDb: vi.fn(),
   },
 }));
 
@@ -52,6 +57,7 @@ vi.mock("next/cache", () => ({
 vi.mock("@/db/customers", () => mocks.db);
 vi.mock("@/db/products", () => mocks.db);
 vi.mock("@/db/invoices", () => mocks.db);
+vi.mock("@/db/quotes", () => mocks.db);
 vi.mock("@/db/stats", () => ({ getStatsDb: vi.fn(async () => []) }));
 vi.mock("@/db/clerk", () => ({ isOverMemberShipLimit: async () => false }));
 
@@ -62,6 +68,7 @@ const ORG = "org_1";
 const CUSTOMER = "11111111-1111-4111-8111-111111111111";
 const PRODUCT = "22222222-2222-4222-8222-222222222222";
 const INVOICE = "33333333-3333-4333-8333-333333333333";
+const QUOTE = "44444444-4444-4444-8444-444444444444";
 
 const customer = {
   id: CUSTOMER,
@@ -91,6 +98,42 @@ const fullInvoice = (overrides: Record<string, unknown> = {}) => ({
     {
       id: "i1",
       invoice_id: INVOICE,
+      product_id: PRODUCT,
+      description: null,
+      quantity: 2,
+      unit_price: 50,
+      product: {
+        id: PRODUCT,
+        name: "Consulting",
+        price: 50,
+        org_id: ORG,
+        status: "active",
+      },
+    },
+  ],
+  ...overrides,
+});
+
+const fullQuote = (overrides: Record<string, unknown> = {}) => ({
+  id: QUOTE,
+  customer_id: CUSTOMER,
+  total: 105,
+  tax_rate: 5,
+  total_override: null,
+  status: "draft",
+  org_id: ORG,
+  created_at: "2026-11-01T12:00:00.000Z",
+  valid_until: "2026-12-01",
+  notes: "Good for 30 days",
+  quote_number: 7,
+  quote_prefix: "QUO",
+  converted_invoice_id: null,
+  converted_at: null,
+  customer,
+  items: [
+    {
+      id: "qi1",
+      quote_id: QUOTE,
       product_id: PRODUCT,
       description: null,
       quantity: 2,
@@ -188,6 +231,7 @@ beforeEach(() => {
   });
   mocks.orgMemberships.mockResolvedValue({ data: [] });
   mocks.db.loadInvoiceByIdDb.mockResolvedValue(fullInvoice());
+  mocks.db.loadQuoteByIdDb.mockResolvedValue(fullQuote());
   mocks.db.getProductByIdDb.mockResolvedValue({
     id: PRODUCT,
     name: "Consulting",
@@ -266,28 +310,37 @@ describe("/api/mcp over HTTP", () => {
     const names = body.result.tools.map((t) => t.name).sort();
     expect(names).toEqual(
       [
+        "convert_quote_to_invoice",
         "create_customer",
         "create_invoice",
         "create_product",
+        "create_quote",
         "delete_customer",
         "delete_invoice",
         "delete_product",
+        "delete_quote",
         "get_customer",
         "get_invoice",
         "get_invoice_pdf",
         "get_organization",
+        "get_quote",
+        "get_quote_pdf",
         "get_stats",
         "list_customers",
         "list_invoices",
         "list_organizations",
         "list_products",
+        "list_quotes",
         "manage_logo",
         "send_invoice",
+        "send_quote",
         "set_invoice_prefix",
         "update_customer",
         "update_invoice",
         "update_invoice_status",
         "update_product",
+        "update_quote",
+        "update_quote_status",
       ].sort(),
     );
     const text = JSON.stringify(body.result.tools.map((t) => t.inputSchema));
@@ -446,6 +499,91 @@ describe("/api/mcp over HTTP", () => {
       status: "lost",
     });
     expect(result.isError).toBe(true);
+  });
+
+  it("handles quotes end-to-end with org scoping, send_email check, and invoice conversion limits", async () => {
+    const shown = await call("get_quote", { quote_id: QUOTE });
+    expect(shown.isError).toBeUndefined();
+    expect(shown.content[0].text).toContain("QUO-0007");
+    expect(mocks.db.loadQuoteByIdDb).toHaveBeenCalledWith(QUOTE, ORG);
+
+    // send_quote preview then confirm
+    const sendPreview = await call("send_quote", { quote_id: QUOTE });
+    expect(sendPreview.structuredContent.needs_confirmation).toBe(true);
+    expect(mocks.db.sendQuoteDb).not.toHaveBeenCalled();
+
+    mocks.db.sendQuoteDb.mockResolvedValue({ id: QUOTE, org_id: ORG });
+    mocks.db.loadQuoteByIdDb.mockResolvedValue(fullQuote({ status: "sent" }));
+    const sent = await call("send_quote", { quote_id: QUOTE, confirm: true });
+    expect(sent.isError).toBeUndefined();
+    expect(mocks.db.sendQuoteDb).toHaveBeenCalledWith(
+      QUOTE,
+      ORG,
+      "Pat's Plumbing",
+      "https://img.clerk.com/logo.png",
+      undefined,
+    );
+
+    // convert_quote_to_invoice preview then confirm
+    const convertPreview = await call("convert_quote_to_invoice", {
+      quote_id: QUOTE,
+      due_date: "2026-12-31",
+    });
+    expect(convertPreview.structuredContent.needs_confirmation).toBe(true);
+    expect(mocks.db.convertQuoteToInvoiceDb).not.toHaveBeenCalled();
+
+    mocks.db.convertQuoteToInvoiceDb.mockResolvedValue({
+      quote: { id: QUOTE, org_id: ORG },
+      invoice: { id: INVOICE, org_id: ORG },
+    });
+    mocks.db.loadQuoteByIdDb
+      .mockResolvedValueOnce(fullQuote({ status: "accepted" }))
+      .mockResolvedValueOnce(
+        fullQuote({ status: "converted", converted_invoice_id: INVOICE }),
+      );
+    const converted = await call("convert_quote_to_invoice", {
+      quote_id: QUOTE,
+      due_date: "2026-12-31",
+      confirm: true,
+    });
+    expect(converted.isError).toBeUndefined();
+    expect(mocks.db.convertQuoteToInvoiceDb).toHaveBeenCalledWith(
+      QUOTE,
+      ORG,
+      "2026-12-31",
+    );
+    expect(mocks.revalidateTag).toHaveBeenCalledWith(`quotes-${ORG}`, {
+      expire: 0,
+    });
+    expect(mocks.revalidateTag).toHaveBeenCalledWith(`quote-${QUOTE}`, {
+      expire: 0,
+    });
+    expect(mocks.revalidateTag).toHaveBeenCalledWith(`invoices-${ORG}`, {
+      expire: 0,
+    });
+
+    // Without send_email feature or over monthly invoice limit, plan auth blocks
+    mocks.subscription.mockResolvedValue({
+      subscriptionItems: [
+        {
+          plan: {
+            features: [{ slug: "create_up_to_5_invoices_a_month" }],
+          },
+        },
+      ],
+    });
+    mocks.db.loadQuoteByIdDb.mockResolvedValue(fullQuote({ status: "draft" }));
+    const blockedSend = await call("send_quote", { quote_id: QUOTE });
+    expect(blockedSend.isError).toBe(true);
+    expect(blockedSend.structuredContent.status).toBe("send_email_not_in_plan");
+
+    mocks.db.getMonthlyInvoiceCount.mockResolvedValue(5);
+    const blockedConvert = await call("convert_quote_to_invoice", {
+      quote_id: QUOTE,
+      confirm: true,
+    });
+    expect(blockedConvert.isError).toBe(true);
+    expect(blockedConvert.content[0].text).toContain("Usage limit reached");
   });
 
   it("rate limits a user who sends too many requests", async () => {

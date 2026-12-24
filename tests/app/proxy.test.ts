@@ -45,6 +45,9 @@ const signedInPages = [
   "/invoices",
   "/invoices/new",
   "/invoices/12",
+  "/quotes",
+  "/quotes/new",
+  "/quotes/12",
   "/customers",
   "/customers?page=2",
   "/products",
@@ -103,7 +106,13 @@ describe("proxy matcher", () => {
   const matches = (path: string) => pages.test(path) || always.test(path);
 
   it("runs on pages and API routes", () => {
-    for (const path of ["/", "/stats", "/invoices/1", "/api/webhooks/clerk"]) {
+    for (const path of [
+      "/",
+      "/stats",
+      "/invoices/1",
+      "/quotes/1",
+      "/api/webhooks/clerk",
+    ]) {
       expect(matches(path), path).toBe(true);
     }
   });

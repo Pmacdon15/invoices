@@ -105,20 +105,20 @@ When an organization subscribes to a plan (e.g., "Basic" or "Pro"), Clerk assign
 
 ## AI connector (MCP)
 
-`/api/mcp` is an [MCP](https://modelcontextprotocol.io) server that Claude, ChatGPT, Gemini, Muse or any MCP client can connect to. Through it the assistant can do everything the app does: customers (with phone and address), products and prices, invoices (catalog or one-off line items, tax, a manual total, payment terms, status), emailing invoices, PDFs, stats, the logo and the invoice number prefix. In Claude and ChatGPT, invoices show as a display-only card; you ask the assistant for changes, the PDF or a link to the invoice. See [docs/mcp-ai-guide.md](docs/mcp-ai-guide.md) for how to connect each app and what the assistant asks before acting.
+`/api/mcp` is an [MCP](https://modelcontextprotocol.io) server that Claude, ChatGPT, Gemini, Muse or any MCP client can connect to. Through it the assistant can do everything the app does: customers (with phone and address), products and prices, quotes (catalog or one-off line items, tax, a manual total, expiration dates, notes, emailing quotes, PDFs, and converting quotes into invoices), invoices (catalog or one-off line items, tax, a manual total, payment terms, status), emailing invoices, PDFs, stats, the logo and the invoice number prefix. In Claude and ChatGPT, invoices show as a display-only card; you ask the assistant for changes, the PDF or a link to the invoice. See [docs/mcp-ai-guide.md](docs/mcp-ai-guide.md) for how to connect each app and what the assistant asks before acting.
 
 How it works:
 
 - **Auth.** OAuth through this app's Clerk instance. A request without a token gets a `401` whose `WWW-Authenticate` header points to `/.well-known/oauth-protected-resource/api/mcp`, which names Clerk as the authorization server. Clerk's own discovery documents are mirrored at `/.well-known/oauth-authorization-server` and `/.well-known/openid-configuration`. Every tool runs for the token's verified user in an organization they belong to (`org_id` picks one when there are several), with that organization's Clerk Billing features. Plan limits, `send_email` and the `stats` app-access check apply exactly as in the app, because the tools call the same `src/dal` functions. Each DAL function takes an optional `AuthContext` (`src/lib/auth-context.ts`); the web app leaves it out and uses `auth.protect()`.
 - **Every client.** Bearer in any letter case, CORS on every response, plain JSON for clients that don't accept event streams, and no tool-list change notifications. Tool input schemas are advertised in the JSON Schema subset Gemini accepts (`src/mcp/portable-schema.ts`). The client code is in `src/mcp/http.ts`.
-- **Confirmations.** `send_invoice`, `delete_invoice`, `delete_customer` and `delete_product` return a preview unless called with `confirm: true`, and the server instructions tell the assistant to ask the user in between.
+- **Confirmations.** `send_invoice`, `delete_invoice`, `send_quote`, `delete_quote`, `convert_quote_to_invoice`, `delete_customer` and `delete_product` return a preview unless called with `confirm: true`, and the server instructions tell the assistant to ask the user in between.
 - **Cache.** Writes from the MCP server expire the same cache tags as the server actions (`revalidateTag(tag, { expire: 0 })`). Reads right after a write in the same request skip the cache.
 - **The card.** `src/mcp/apps.ts` and `src/mcp/apps-ui.ts`: an MCP Apps (`ui://`) resource, also linked for the OpenAI Apps SDK. It's self-contained, display-only HTML that loads nothing from outside and calls no tools.
 
 Setup:
 
 1. Run `migrations/2026-11-10-mcp-server.sql` once on an existing database. It adds the customer phone and address columns, one-off line item descriptions and the manual invoice total. `schema.sql` already includes them.
-   Also run `migrations/2026-11-11-invoice-due-date.sql` (payment due dates) and `migrations/2026-11-11-invoice-numbers.sql` (sequential invoice numbers per organization, with the `org_settings` table that holds each organization's prefix and counter; it numbers existing invoices oldest first).
+   Also run `migrations/2026-11-11-invoice-due-date.sql` (payment due dates), `migrations/2026-11-11-invoice-numbers.sql` (sequential invoice numbers per organization, with the `org_settings` table that holds each organization's prefix and counter; it numbers existing invoices oldest first), and `migrations/2026-12-23-quotes.sql` (quotes, quote line items, and quote numbering in `org_settings`).
 2. In the Clerk dashboard's OAuth settings, turn on **Publish CIMD support** and **Publish DCR support**, so apps can connect with just the URL.
 3. Set the environment variables below in production.
 

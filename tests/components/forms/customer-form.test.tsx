@@ -9,6 +9,10 @@ const m = vi.hoisted(() => ({
   update: vi.fn(),
   creating: false,
   updating: false,
+  orgId: "org_1" as string | null,
+}));
+vi.mock("@clerk/nextjs", () => ({
+  useAuth: () => ({ orgId: m.orgId }),
 }));
 vi.mock("@/mutations/customers", () => ({
   useCreateCustomer: () => ({ mutate: m.create, isPending: m.creating }),
@@ -28,10 +32,11 @@ const blankContact = {
 beforeEach(() => {
   m.creating = false;
   m.updating = false;
+  m.orgId = ORG;
 });
 
 describe("CustomerForm", () => {
-  it("renders as a card with the add title by default", () => {
+  it("renders as a card with optional contact fields collapsed by default", () => {
     render(<CustomerForm orgId={ORG} />);
     expect(screen.getByText("Add New Customer")).toBeInTheDocument();
     expect(
@@ -42,6 +47,73 @@ describe("CustomerForm", () => {
     expect(
       screen.getByRole("button", { name: "Save Customer" }),
     ).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: /Add phone & address/i }),
+    ).toHaveAttribute("aria-expanded", "false");
+    expect(screen.queryByLabelText("Phone")).not.toBeInTheDocument();
+    expect(screen.getByLabelText(/Company Name/)).toHaveAttribute(
+      "autocomplete",
+      "organization",
+    );
+    expect(screen.getByLabelText(/Email Address/)).toHaveAttribute(
+      "autocomplete",
+      "email",
+    );
+  });
+
+  it("blocks submit on invalid input, focuses first invalid field, and clears errors as fixed", async () => {
+    const user = userEvent.setup();
+    const onOptimistic = vi.fn();
+    render(<CustomerForm orgId={ORG} onOptimistic={onOptimistic} isModal />);
+
+    await user.click(screen.getByRole("button", { name: "Save Customer" }));
+
+    expect(
+      await screen.findByText("Name must be at least 2 characters"),
+    ).toBeInTheDocument();
+    expect(screen.getByText("Invalid email address")).toBeInTheDocument();
+    const nameInput = screen.getByLabelText(/Company Name/);
+    const emailInput = screen.getByLabelText(/Email Address/);
+    expect(nameInput).toHaveAttribute("aria-invalid", "true");
+    expect(nameInput).toHaveFocus();
+    expect(emailInput).toHaveAttribute("aria-invalid", "true");
+    expect(onOptimistic).not.toHaveBeenCalled();
+    expect(m.create).not.toHaveBeenCalled();
+
+    // Typing fixes each field's error immediately.
+    await user.type(nameInput, "Globex");
+    expect(
+      screen.queryByText("Name must be at least 2 characters"),
+    ).not.toBeInTheDocument();
+    expect(nameInput).toHaveAttribute("aria-invalid", "false");
+
+    await user.type(emailInput, "hi@globex.com");
+    expect(screen.queryByText("Invalid email address")).not.toBeInTheDocument();
+    expect(emailInput).toHaveAttribute("aria-invalid", "false");
+  });
+
+  it("validates dirty fields on blur without yelling while untouched", async () => {
+    const user = userEvent.setup();
+    render(<CustomerForm orgId={ORG} />);
+    const nameInput = screen.getByLabelText(/Company Name/);
+    const emailInput = screen.getByLabelText(/Email Address/);
+
+    // Blurring untouched inputs does not show errors.
+    await user.click(nameInput);
+    await user.click(emailInput);
+    await user.tab();
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+
+    // Typing an invalid value then blurring shows the inline error.
+    await user.type(nameInput, "A");
+    await user.tab();
+    expect(
+      screen.getByText("Name must be at least 2 characters"),
+    ).toBeInTheDocument();
+
+    await user.type(emailInput, "not-an-email");
+    await user.tab();
+    expect(screen.getByText("Invalid email address")).toBeInTheDocument();
   });
 
   it("creates an active customer with what was typed", async () => {
@@ -50,8 +122,8 @@ describe("CustomerForm", () => {
     render(<CustomerForm orgId={ORG} onOptimistic={onOptimistic} isModal />);
 
     expect(screen.queryByText("Add New Customer")).not.toBeInTheDocument();
-    await user.type(screen.getByLabelText("Company Name"), "Globex");
-    await user.type(screen.getByLabelText("Email Address"), "hi@globex.com");
+    await user.type(screen.getByLabelText(/Company Name/), "Globex");
+    await user.type(screen.getByLabelText(/Email Address/), "hi@globex.com");
     await user.click(screen.getByRole("button", { name: "Save Customer" }));
 
     await waitFor(() =>
@@ -74,12 +146,41 @@ describe("CustomerForm", () => {
     expect(m.update).not.toHaveBeenCalled();
   });
 
-  it("creates without an optimistic callback", async () => {
+  it("fires onCreated with the persisted customer and falls back to auth orgId", async () => {
     const user = userEvent.setup();
-    render(<CustomerForm orgId={ORG} />);
-    await user.type(screen.getByLabelText("Company Name"), "Initech");
+    const created = customer({ name: "Initech", email: "hi@initech.com" });
+    m.create.mockImplementation(
+      (_payload: unknown, opts?: { onSuccess?: (c: unknown) => void }) => {
+        opts?.onSuccess?.(created);
+      },
+    );
+    const onCreated = vi.fn();
+    const onOptimistic = vi.fn();
+    render(<CustomerForm onCreated={onCreated} onOptimistic={onOptimistic} />);
+
+    await user.type(screen.getByLabelText(/Company Name/), "Initech");
+    await user.type(screen.getByLabelText(/Email Address/), "hi@initech.com");
     await user.click(screen.getByRole("button", { name: "Save Customer" }));
-    await waitFor(() => expect(m.create).toHaveBeenCalledOnce());
+
+    await waitFor(() => expect(onCreated).toHaveBeenCalledWith(created));
+    expect(onOptimistic).toHaveBeenCalledWith(
+      expect.objectContaining({ org_id: ORG }),
+    );
+  });
+
+  it("falls back to empty string when neither prop nor auth has orgId", async () => {
+    m.orgId = null;
+    const user = userEvent.setup();
+    const onOptimistic = vi.fn();
+    render(<CustomerForm onOptimistic={onOptimistic} />);
+    await user.type(screen.getByLabelText(/Company Name/), "Initech");
+    await user.type(screen.getByLabelText(/Email Address/), "hi@initech.com");
+    await user.click(screen.getByRole("button", { name: "Save Customer" }));
+    await waitFor(() =>
+      expect(onOptimistic).toHaveBeenCalledWith(
+        expect.objectContaining({ org_id: "" }),
+      ),
+    );
   });
 
   it("edits an existing customer, keeping its id and status", async () => {
@@ -98,7 +199,7 @@ describe("CustomerForm", () => {
     expect(
       screen.getByText("Update the customer's details below."),
     ).toBeInTheDocument();
-    const name = screen.getByLabelText("Company Name");
+    const name = screen.getByLabelText(/Company Name/);
     expect(name).toHaveValue("Acme Corp");
     await user.clear(name);
     await user.type(name, "Acme Inc");
@@ -124,11 +225,18 @@ describe("CustomerForm", () => {
     expect(m.create).not.toHaveBeenCalled();
   });
 
-  it("saves phone and address, and shows an existing customer's", async () => {
+  it("expands optional contact fields on toggle and saves phone and address", async () => {
     const user = userEvent.setup();
     render(<CustomerForm orgId={ORG} />);
-    await user.type(screen.getByLabelText("Company Name"), "Globex");
-    await user.type(screen.getByLabelText("Email Address"), "hi@globex.com");
+    await user.type(screen.getByLabelText(/Company Name/), "Globex");
+    await user.type(screen.getByLabelText(/Email Address/), "hi@globex.com");
+
+    const toggle = screen.getByRole("button", {
+      name: /Add phone & address/i,
+    });
+    await user.click(toggle);
+    expect(toggle).toHaveAttribute("aria-expanded", "true");
+
     await user.type(screen.getByLabelText("Phone"), "403-555-0100");
     await user.type(screen.getByLabelText("Address"), "1 Main St");
     await user.type(screen.getByLabelText("Address Line 2"), "Suite 4");
@@ -137,7 +245,15 @@ describe("CustomerForm", () => {
     await user.type(screen.getByLabelText("Postal Code"), "T2P 1J9");
     await user.type(screen.getByLabelText("Country"), "Canada");
     expect(screen.getByLabelText("Phone")).toHaveAttribute("type", "tel");
+    expect(screen.getByLabelText("Phone")).toHaveAttribute(
+      "autocomplete",
+      "tel",
+    );
     expect(screen.getByLabelText("City")).toHaveAttribute("type", "text");
+    expect(screen.getByLabelText("Postal Code")).toHaveAttribute(
+      "autocomplete",
+      "postal-code",
+    );
     await user.click(screen.getByRole("button", { name: "Save Customer" }));
     await waitFor(() =>
       expect(m.create).toHaveBeenCalledWith({
@@ -155,13 +271,16 @@ describe("CustomerForm", () => {
     );
   });
 
-  it("fills in an existing customer's phone and address", () => {
+  it("auto-expands phone and address when editing a customer who has them", () => {
     render(
       <CustomerForm
         orgId={ORG}
         initialData={customer({ phone: "555", city: "Banff", country: null })}
       />,
     );
+    expect(
+      screen.getByRole("button", { name: /Add phone & address/i }),
+    ).toHaveAttribute("aria-expanded", "true");
     expect(screen.getByLabelText("Phone")).toHaveValue("555");
     expect(screen.getByLabelText("City")).toHaveValue("Banff");
     expect(screen.getByLabelText("Country")).toHaveValue("");

@@ -4,6 +4,7 @@ import * as catalog from "@/mcp/catalog-tools";
 import * as invoices from "@/mcp/invoice-tools";
 import * as org from "@/mcp/org-tools";
 import { portable, toPortableJsonSchema } from "@/mcp/portable-schema";
+import * as quotes from "@/mcp/quote-tools";
 
 /*
  * Every tool's advertised input schema has to be in the JSON Schema subset
@@ -43,13 +44,18 @@ function collectKeys(obj: unknown, found = new Set<string>()): Set<string> {
   return found;
 }
 
-const schemas = Object.entries({ ...catalog, ...invoices, ...org }).filter(
+const schemas = Object.entries({
+  ...catalog,
+  ...invoices,
+  ...org,
+  ...quotes,
+}).filter(
   ([name, value]) => name.endsWith("InputSchema") && value instanceof z.ZodType,
 ) as [string, z.ZodType][];
 
 describe("portable JSON schema", () => {
   it("finds every tool's input schema", () => {
-    expect(schemas.length).toBeGreaterThanOrEqual(20);
+    expect(schemas.length).toBeGreaterThanOrEqual(31);
   });
 
   for (const [name, schema] of schemas) {

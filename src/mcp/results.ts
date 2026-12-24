@@ -86,11 +86,20 @@ export function dalFailure(error: DalError): ToolResult {
  */
 export function invalidate(
   orgId: string,
-  kinds: ("invoices" | "customers" | "products" | "stats" | "org-settings")[],
+  kinds: (
+    | "invoices"
+    | "quotes"
+    | "customers"
+    | "products"
+    | "stats"
+    | "org-settings"
+  )[],
   invoiceId?: string,
+  quoteId?: string,
 ) {
   for (const kind of kinds) revalidateTag(`${kind}-${orgId}`, { expire: 0 });
   if (invoiceId) revalidateTag(`invoice-${invoiceId}`, { expire: 0 });
+  if (quoteId) revalidateTag(`quote-${quoteId}`, { expire: 0 });
 }
 
 /** Money as the app shows it. */

@@ -3,7 +3,7 @@ import { NextResponse } from "next/server";
 
 // Pages that need a signed-in user. Plan limits for these are enforced in the
 // DAL (free/basic/pro), so any signed-in user can open them.
-const authedPages = ["/invoices", "/customers", "/products"];
+const authedPages = ["/invoices", "/quotes", "/customers", "/products"];
 
 export default clerkMiddleware(async (auth, req) => {
   const { pathname } = req.nextUrl;
@@ -27,6 +27,6 @@ export const config = {
     // Skip Next.js internals and all static files, unless found in search params
     "/((?!_next|[^?]*\\.(?:html?|css|js(?!on)|jpe?g|webp|png|gif|svg|ttf|woff2?|ico|csv|docx?|xlsx?|zip|webmanifest)).*)",
     // Always run for API routes
-    "/(api|trpc|invoices|customers|products|stats)(.*)",
+    "/(api|trpc|invoices|quotes|customers|products|stats)(.*)",
   ],
 };

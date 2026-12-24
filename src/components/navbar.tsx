@@ -13,6 +13,7 @@ import { dark } from "@clerk/themes";
 import { Menu, ReceiptText } from "lucide-react";
 import type { Route } from "next";
 import Link from "next/link";
+import { usePathname } from "next/navigation";
 import * as React from "react";
 import { Button } from "@/components/ui/button";
 import {
@@ -23,6 +24,7 @@ import {
   SheetTitle,
   SheetTrigger,
 } from "@/components/ui/sheet";
+import { cn } from "@/lib/utils";
 
 const CLERK_PORTAL_SELECTOR =
   ".cl-rootBox, .cl-popoverBox, .cl-modalBackdrop, .cl-portal";
@@ -37,10 +39,69 @@ const navItems = [
   { title: "Home", href: "/" },
   { title: "Customers", href: "/customers" },
   { title: "Products", href: "/products" },
+  { title: "Quotes", href: "/quotes" },
   { title: "Invoices", href: "/invoices" },
   { title: "Stats", href: "/stats" },
   { title: "Plans", href: "/plans" },
 ];
+
+function NavLinkItems({
+  items,
+  variant,
+  pathname,
+  onNavigate,
+}: {
+  items: readonly { title: string; href: string }[];
+  variant: "desktop" | "mobile";
+  pathname: string | null;
+  onNavigate?: () => void;
+}) {
+  return (
+    <>
+      {items.map((item) => {
+        const active =
+          pathname !== null &&
+          (item.href === "/"
+            ? pathname === "/"
+            : pathname === item.href || pathname.startsWith(`${item.href}/`));
+        return (
+          <Link
+            key={item.title}
+            href={item.href as Route}
+            aria-current={active ? "page" : undefined}
+            className={
+              variant === "desktop"
+                ? cn(
+                    "px-3 py-2 text-sm font-medium rounded-md transition-colors",
+                    active
+                      ? "bg-sidebar-accent text-sidebar-foreground font-semibold"
+                      : "text-sidebar-foreground/80 hover:text-sidebar-foreground hover:bg-sidebar-accent",
+                  )
+                : cn(
+                    "text-lg font-medium transition-colors",
+                    active
+                      ? "text-primary font-semibold"
+                      : "hover:text-primary",
+                  )
+            }
+            onClick={onNavigate}
+          >
+            {item.title}
+          </Link>
+        );
+      })}
+    </>
+  );
+}
+
+function ActiveNavLinkItems(props: {
+  items: readonly { title: string; href: string }[];
+  variant: "desktop" | "mobile";
+  onNavigate?: () => void;
+}) {
+  const pathname = usePathname();
+  return <NavLinkItems {...props} pathname={pathname} />;
+}
 
 export function Navbar() {
   const [isOpen, setIsOpen] = React.useState(false);
@@ -57,6 +118,7 @@ export function Navbar() {
     if (item.title === "Stats" && !hasStats) return false;
     return true;
   });
+  const closeMobileMenu = () => setIsOpen(false);
 
   return (
     <header className="sticky top-0 z-50 w-full bg-sidebar text-sidebar-foreground shadow-md">
@@ -72,16 +134,18 @@ export function Navbar() {
 
         {/* Desktop Navigation */}
         <div className="hidden md:flex md:items-center md:gap-6">
-          <nav className="flex items-center gap-1">
-            {filteredNavItems.map((item) => (
-              <Link
-                key={item.title}
-                href={item.href as Route}
-                className="px-3 py-2 text-sm font-medium text-sidebar-foreground/80 hover:text-sidebar-foreground hover:bg-sidebar-accent rounded-md transition-colors"
-              >
-                {item.title}
-              </Link>
-            ))}
+          <nav className="flex items-center gap-1" aria-label="Main navigation">
+            <React.Suspense
+              fallback={
+                <NavLinkItems
+                  items={filteredNavItems}
+                  variant="desktop"
+                  pathname={null}
+                />
+              }
+            >
+              <ActiveNavLinkItems items={filteredNavItems} variant="desktop" />
+            </React.Suspense>
           </nav>
 
           <Show when={"signed-out"}>
@@ -97,7 +161,7 @@ export function Navbar() {
               <UserButton appearance={{ theme: dark }} />
               <OrganizationSwitcher
                 appearance={{ theme: dark }}
-                afterCreateOrganizationUrl="/dashboard"
+                afterCreateOrganizationUrl="/invoices"
               />
             </div>
           </Show>
@@ -143,20 +207,29 @@ export function Navbar() {
                     Navigation menu
                   </SheetDescription>
                 </SheetHeader>
-                <nav className="flex flex-col gap-4">
+                <nav
+                  className="flex flex-col gap-4"
+                  aria-label="Mobile navigation"
+                >
                   <Show when={"signed-in"}>
-                    <OrganizationSwitcher />
+                    <OrganizationSwitcher afterCreateOrganizationUrl="/invoices" />
                   </Show>
-                  {filteredNavItems.map((item) => (
-                    <Link
-                      key={item.title}
-                      href={item.href as Route}
-                      className="text-lg font-medium hover:text-primary transition-colors"
-                      onClick={() => setIsOpen(false)}
-                    >
-                      {item.title}
-                    </Link>
-                  ))}
+                  <React.Suspense
+                    fallback={
+                      <NavLinkItems
+                        items={filteredNavItems}
+                        variant="mobile"
+                        pathname={null}
+                        onNavigate={closeMobileMenu}
+                      />
+                    }
+                  >
+                    <ActiveNavLinkItems
+                      items={filteredNavItems}
+                      variant="mobile"
+                      onNavigate={closeMobileMenu}
+                    />
+                  </React.Suspense>
                   <hr className="my-2" />
                   <Show when={"signed-out"}>
                     <SignInButton>

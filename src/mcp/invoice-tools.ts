@@ -56,7 +56,7 @@ const invoiceIdField = z
   .string()
   .describe("The invoice's ID (from list_invoices or create_invoice).");
 
-const confirmField = (what: string) =>
+export const confirmField = (what: string) =>
   z
     .boolean()
     .optional()
@@ -64,7 +64,7 @@ const confirmField = (what: string) =>
       `Pass true only after the user has agreed to ${what}. Without it nothing happens and you get a preview to show them.`,
     );
 
-const lineItemInput = z.object({
+export const lineItemInput = z.object({
   product_id: z
     .string()
     .optional()
@@ -88,7 +88,7 @@ const lineItemInput = z.object({
     ),
 });
 
-type LineItemInput = z.infer<typeof lineItemInput>;
+export type LineItemInput = z.infer<typeof lineItemInput>;
 
 /** The payment terms tools take, and the app's name for each. */
 const TERMS = {
@@ -97,14 +97,14 @@ const TERMS = {
   net_30: "net30",
 } as const satisfies Record<string, PaymentTerms>;
 
-const paymentTermsField = z
+export const paymentTermsField = z
   .enum(["due_upon_receipt", "net_15", "net_30"])
   .optional()
   .describe(
     "When payment is due: 'due_upon_receipt', or 'net_15' / 'net_30' (that many days after the invoice date). Or pass due_date instead.",
   );
 
-const dueDateField = z
+export const dueDateField = z
   .string()
   .regex(ISO_DATE_PATTERN, "Use YYYY-MM-DD")
   .nullable()
@@ -117,7 +117,7 @@ const dueDateField = z
  * The due date the tool's terms or date set, counted from the invoice date;
  * undefined when neither was given.
  */
-function resolveDueDate(
+export function resolveDueDate(
   args: { payment_terms?: keyof typeof TERMS; due_date?: string | null },
   invoiceDate: string,
 ): { ok: true; dueDate: string | null | undefined } | { ok: false } {
@@ -131,9 +131,9 @@ function resolveDueDate(
   return { ok: true, dueDate: args.due_date };
 }
 
-const BOTH_TERMS_AND_DATE = "Pass payment_terms or due_date, not both.";
+export const BOTH_TERMS_AND_DATE = "Pass payment_terms or due_date, not both.";
 
-const totalOverrideField = z
+export const totalOverrideField = z
   .number()
   .min(0)
   .nullable()
@@ -227,7 +227,7 @@ async function invoiceResult(
  * product's current price unless one is given; one-off items need a
  * description and a price.
  */
-async function resolveItems(
+export async function resolveItems(
   ctx: CallerContext,
   items: LineItemInput[],
 ): Promise<

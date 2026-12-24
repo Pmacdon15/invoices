@@ -127,6 +127,35 @@ describe("SearchSelector", () => {
     ).toBeInTheDocument();
   });
 
+  it("renders quotes with and without a quote number", async () => {
+    respond({
+      data: [
+        {
+          id: "q1",
+          customer: { name: "Acme" },
+          total: 250,
+          status: "draft",
+          quote_number: 1,
+          quote_prefix: "QUO",
+        },
+        {
+          id: "q2",
+          customer: { name: "Globex" },
+          total: 99.5,
+          status: "sent",
+        },
+      ],
+    });
+    renderSelector({ apiEndpoint: "/api/quotes/search" });
+    await userEvent.type(screen.getByRole("textbox"), "quo");
+    expect(
+      await screen.findByText("Quote QUO-0001 for Acme"),
+    ).toBeInTheDocument();
+    expect(screen.getByText("$250.00 - draft")).toBeInTheDocument();
+    expect(screen.getByText("Quote for Globex")).toBeInTheDocument();
+    expect(screen.getByText("$99.50 - sent")).toBeInTheDocument();
+  });
+
   it("falls back to JSON for unknown items and selects an empty query", async () => {
     respond({ data: [{ id: "z" }] });
     renderSelector({});

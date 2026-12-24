@@ -1,5 +1,6 @@
 "use client";
 
+import { useAuth } from "@clerk/nextjs";
 import { use, useOptimistic } from "react";
 import { CreateProductDialog } from "@/components/create-product-dialog";
 import { ProductsTable } from "@/components/tables/products-table";
@@ -15,6 +16,7 @@ type OptimisticAction =
   | { type: "update"; payload: Product };
 
 export function ProductsManagement({ dataPromise }: ProductsManagementProps) {
+  const { orgId: authOrgId } = useAuth();
   const { data, error } = use(dataPromise);
 
   const [optimisticState, setOptimistic] = useOptimistic(
@@ -57,17 +59,17 @@ export function ProductsManagement({ dataPromise }: ProductsManagementProps) {
     return <div className="text-destructive">Error: {error}</div>;
   }
 
+  const resolvedOrgId = data.data[0]?.org_id || authOrgId || "";
+  const handleAdd = (newProduct: Product) => {
+    setOptimistic({ type: "add", payload: newProduct });
+  };
+
   return (
     <div className="space-y-8">
-      <div className="flex justify-between items-center">
+      <div className="flex flex-col gap-3 sm:flex-row sm:justify-between sm:items-center">
         <p className="text-muted-foreground">Manage your goods and services.</p>
 
-        <CreateProductDialog
-          orgId={data.data[0]?.org_id}
-          onOptimistic={(newProduct) => {
-            setOptimistic({ type: "add", payload: newProduct });
-          }}
-        />
+        <CreateProductDialog orgId={resolvedOrgId} onOptimistic={handleAdd} />
       </div>
 
       <ProductsTable
@@ -75,6 +77,8 @@ export function ProductsManagement({ dataPromise }: ProductsManagementProps) {
         totalPages={data?.totalPages ?? 1}
         currentPage={data?.currentPage ?? 1}
         totalCount={optimisticState?.totalCount ?? 0}
+        orgId={resolvedOrgId}
+        onAdd={handleAdd}
         setOptimistic={setOptimistic}
       />
     </div>

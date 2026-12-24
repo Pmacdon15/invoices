@@ -1,8 +1,9 @@
 "use client";
 
+import { useAuth } from "@clerk/nextjs";
 import { useForm } from "@tanstack/react-form";
 import { Loader2 } from "lucide-react";
-import { startTransition } from "react";
+import { startTransition, useId, useState } from "react";
 import { Button } from "@/components/ui/button";
 import {
   Card,
@@ -13,13 +14,20 @@ import {
 } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { CreateProductSchema } from "@/dal/schema";
 import type { Product } from "@/dal/types";
 import { cn } from "@/lib/utils";
 import { useCreateProduct, useUpdateProduct } from "@/mutations/products";
 
+function validateProductField(fieldName: "name" | "price", value: string) {
+  const result = CreateProductSchema.shape[fieldName].safeParse(value);
+  return result.success ? undefined : result.error.issues[0].message;
+}
+
 interface ProductFormProps {
-  orgId: string;
+  orgId?: string;
   onOptimistic?: (data: Product) => void;
+  onCreated?: (data: Product) => void;
   isModal?: boolean;
   initialData?: Product;
 }
@@ -27,30 +35,59 @@ interface ProductFormProps {
 export function ProductForm({
   orgId,
   onOptimistic,
+  onCreated,
   isModal,
   initialData,
 }: ProductFormProps) {
+  const { orgId: authOrgId } = useAuth();
+  const resolvedOrgId = orgId || authOrgId || "";
+  const idPrefix = useId();
   const { mutate: createMutate, isPending: isCreating } = useCreateProduct();
   const { mutate: updateMutate, isPending: isUpdating } = useUpdateProduct();
   const isPending = isCreating || isUpdating;
+
+  const [errors, setErrors] = useState<Record<string, string | undefined>>({});
 
   const form = useForm({
     defaultValues: initialData
       ? {
           name: initialData.name,
-          price: initialData.price,
+          price: String(initialData.price),
         }
       : {
           name: "",
-          price: 0,
+          price: "",
         },
     onSubmit: async ({ value }) => {
+      const status = initialData ? initialData.status : "active";
+      const parsed = CreateProductSchema.safeParse({
+        name: value.name,
+        price: value.price,
+        status,
+      });
+      if (!parsed.success) {
+        const nextErrors: Record<string, string> = {};
+        for (const issue of parsed.error.issues) {
+          nextErrors[String(issue.path[0])] = issue.message;
+        }
+        setErrors(nextErrors);
+        const firstKey = Object.keys(nextErrors)[0];
+        const firstInput = document.getElementById(`${idPrefix}-${firstKey}`);
+        // Invalid required inputs are always mounted in the form.
+        /* v8 ignore next -- @preserve */
+        firstInput?.focus();
+        return;
+      }
+
+      setErrors({});
+      const numericPrice = parsed.data.price;
+
       const fullData: Product = {
-        ...value,
+        name: value.name,
         id: initialData ? initialData.id : crypto.randomUUID(),
-        price: Number(value.price),
-        org_id: orgId,
-        status: initialData ? initialData.status : "active",
+        price: numericPrice,
+        org_id: resolvedOrgId,
+        status,
       };
 
       if (onOptimistic) {
@@ -61,15 +98,24 @@ export function ProductForm({
 
       if (initialData) {
         updateMutate({
-          ...value,
+          name: value.name,
           id: initialData.id,
           status: initialData.status,
-          price: Number(value.price),
+          price: numericPrice,
         });
+      } else if (onCreated) {
+        createMutate(
+          {
+            name: value.name,
+            price: numericPrice,
+            status: "active",
+          },
+          { onSuccess: (created) => onCreated(created) },
+        );
       } else {
         createMutate({
-          ...value,
-          price: Number(value.price),
+          name: value.name,
+          price: numericPrice,
           status: "active",
         });
       }
@@ -78,6 +124,7 @@ export function ProductForm({
 
   const content = (
     <form
+      noValidate
       onSubmit={(e) => {
         e.preventDefault();
         e.stopPropagation();
@@ -86,53 +133,123 @@ export function ProductForm({
     >
       <div className="space-y-4">
         <form.Field name="name">
-          {(field) => (
-            <div className="space-y-2">
-              <Label htmlFor={field.name}>Product Name</Label>
-              <Input
-                id={field.name}
-                name={field.name}
-                value={field.state.value}
-                onBlur={field.handleBlur}
-                onChange={(e) => field.handleChange(e.target.value)}
-                placeholder="Consulting Fee"
-              />
-              {/* Only a form-level validator runs, so field errors stay empty. */}
-              {/* v8 ignore start -- @preserve */}
-              {field.state.meta.errors.length > 0 && (
-                <em className="text-sm text-destructive">
-                  {field.state.meta.errors.join(", ")}
-                </em>
-              )}
-              {/* v8 ignore stop -- @preserve */}
-            </div>
-          )}
+          {(field) => {
+            const error = errors.name;
+            const inputId = `${idPrefix}-name`;
+            const errorId = `${inputId}-error`;
+            return (
+              <div className="space-y-2">
+                <Label htmlFor={inputId}>
+                  Product Name <span aria-hidden="true">*</span>
+                </Label>
+                <Input
+                  id={inputId}
+                  name={field.name}
+                  required
+                  aria-invalid={error ? "true" : "false"}
+                  aria-describedby={error ? errorId : undefined}
+                  value={field.state.value}
+                  onBlur={() => {
+                    field.handleBlur();
+                    if (field.state.meta.isDirty) {
+                      setErrors((prev) => ({
+                        ...prev,
+                        name: validateProductField("name", field.state.value),
+                      }));
+                    }
+                  }}
+                  onChange={(e) => {
+                    const next = e.target.value;
+                    field.handleChange(next);
+                    if (errors.name) {
+                      setErrors((prev) => ({
+                        ...prev,
+                        name: validateProductField("name", next),
+                      }));
+                    }
+                  }}
+                  placeholder="Consulting Fee"
+                />
+                {error && (
+                  <p
+                    id={errorId}
+                    role="alert"
+                    className="text-sm text-destructive"
+                  >
+                    {error}
+                  </p>
+                )}
+              </div>
+            );
+          }}
         </form.Field>
 
         <form.Field name="price">
-          {(field) => (
-            <div className="space-y-2">
-              <Label htmlFor={field.name}>Standard Price</Label>
-              <Input
-                id={field.name}
-                name={field.name}
-                type="number"
-                step="0.01"
-                value={field.state.value}
-                onBlur={field.handleBlur}
-                onChange={(e) => field.handleChange(Number(e.target.value))}
-                placeholder="0.00"
-              />
-              {/* Only a form-level validator runs, so field errors stay empty. */}
-              {/* v8 ignore start -- @preserve */}
-              {field.state.meta.errors.length > 0 && (
-                <em className="text-sm text-destructive">
-                  {field.state.meta.errors.join(", ")}
-                </em>
-              )}
-              {/* v8 ignore stop -- @preserve */}
-            </div>
-          )}
+          {(field) => {
+            const error = errors.price;
+            const inputId = `${idPrefix}-price`;
+            const errorId = `${inputId}-error`;
+            return (
+              <div className="space-y-2">
+                <Label htmlFor={inputId}>
+                  Standard Price <span aria-hidden="true">*</span>
+                </Label>
+                <div className="relative">
+                  <span
+                    aria-hidden="true"
+                    className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-sm text-muted-foreground"
+                  >
+                    $
+                  </span>
+                  <Input
+                    id={inputId}
+                    name={field.name}
+                    type="number"
+                    min="0"
+                    step="0.01"
+                    inputMode="decimal"
+                    required
+                    aria-invalid={error ? "true" : "false"}
+                    aria-describedby={error ? errorId : undefined}
+                    className="pl-7"
+                    value={field.state.value}
+                    onBlur={() => {
+                      field.handleBlur();
+                      if (field.state.meta.isDirty) {
+                        setErrors((prev) => ({
+                          ...prev,
+                          price: validateProductField(
+                            "price",
+                            field.state.value,
+                          ),
+                        }));
+                      }
+                    }}
+                    onChange={(e) => {
+                      const next = e.target.value;
+                      field.handleChange(next);
+                      if (errors.price) {
+                        setErrors((prev) => ({
+                          ...prev,
+                          price: validateProductField("price", next),
+                        }));
+                      }
+                    }}
+                    placeholder="0.00"
+                  />
+                </div>
+                {error && (
+                  <p
+                    id={errorId}
+                    role="alert"
+                    className="text-sm text-destructive"
+                  >
+                    {error}
+                  </p>
+                )}
+              </div>
+            );
+          }}
         </form.Field>
       </div>
 

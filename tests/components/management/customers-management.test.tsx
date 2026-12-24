@@ -1,6 +1,6 @@
 import { act, render, screen } from "@testing-library/react";
 import { Suspense } from "react";
-import { describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { CustomersManagement } from "@/components/management/customers-management";
 import type { Customer, PaginatedValue, Result } from "@/dal/types";
 import { customer, fail, ORG, ok, page } from "../helpers-forms/fixtures";
@@ -11,8 +11,12 @@ const captured = vi.hoisted(() => ({
   set: null as null | SetOptimistic,
   add: null as null | ((c: unknown) => void),
   orgId: null as null | string,
+  authOrgId: "org_auth" as string | null,
 }));
 
+vi.mock("@clerk/nextjs", () => ({
+  useAuth: () => ({ orgId: captured.authOrgId }),
+}));
 vi.mock("@/components/create-customer-dialog", () => ({
   CreateCustomerDialog: (p: {
     orgId: string;
@@ -65,6 +69,10 @@ async function renderIt(promise: Promise<Result<PaginatedValue<Customer>>>) {
 
 const names = () => screen.getAllByRole("listitem").map((li) => li.textContent);
 
+beforeEach(() => {
+  captured.authOrgId = "org_auth";
+});
+
 describe("CustomersManagement", () => {
   it("shows the load error", async () => {
     await renderIt(fail("db down"));
@@ -85,7 +93,17 @@ describe("CustomersManagement", () => {
     expect(captured.orgId).toBe(ORG);
   });
 
-  it("falls back to an empty org and page 1 of 1", async () => {
+  it("falls back to auth orgId, then empty org, and page 1 of 1", async () => {
+    await renderIt(
+      ok({
+        data: [],
+        totalCount: 0,
+      } as unknown as PaginatedValue<Customer>),
+    );
+    expect(captured.orgId).toBe("org_auth");
+    expect(screen.getByText("0 total, page 1/1")).toBeInTheDocument();
+
+    captured.authOrgId = null;
     await renderIt(
       ok({
         data: [],
@@ -93,7 +111,6 @@ describe("CustomersManagement", () => {
       } as unknown as PaginatedValue<Customer>),
     );
     expect(captured.orgId).toBe("");
-    expect(screen.getByText("0 total, page 1/1")).toBeInTheDocument();
   });
 
   it("adds a new customer to the top optimistically", async () => {

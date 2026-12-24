@@ -1,14 +1,20 @@
 import { describe, expect, it } from "vitest";
 import {
+  ConvertQuoteSchema,
   CreateCustomerSchema,
   CreateInvoiceSchema,
   CreateProductSchema,
+  CreateQuoteSchema,
   InvoicePrefixSchema,
   InvoiceStatusSchema,
+  QuotePrefixSchema,
+  QuoteStatusSchema,
   UpdateCustomerSchema,
   UpdateInvoiceSchema,
   UpdateInvoiceStatusSchema,
   UpdateProductSchema,
+  UpdateQuoteSchema,
+  UpdateQuoteStatusSchema,
 } from "@/dal/schema";
 
 const customerId = "123e4567-e89b-42d3-a456-426614174000";
@@ -338,5 +344,105 @@ describe("InvoicePrefixSchema", () => {
     expect(InvoicePrefixSchema.safeParse(prefix).error?.issues[0].message).toBe(
       message,
     );
+  });
+});
+
+describe("quote schemas", () => {
+  const quoteId = "123e4567-e89b-42d3-a456-426614174009";
+  const validQuote = {
+    customer_id: customerId,
+    status: "draft",
+    tax_rate: 5,
+    valid_until: "2026-12-31",
+    notes: "  Includes onboarding  ",
+    items: [{ product_id: productId, quantity: 2, unit_price: 125 }],
+  };
+
+  it("accepts a valid quote and trims notes", () => {
+    const result = CreateQuoteSchema.safeParse(validQuote);
+    expect(result.success).toBe(true);
+    if (result.success) expect(result.data.notes).toBe("Includes onboarding");
+  });
+
+  it("supports one-off quote items and rejects items with neither product nor description", () => {
+    expect(
+      CreateQuoteSchema.safeParse({
+        ...validQuote,
+        items: [{ description: "Custom setup", quantity: 1, unit_price: 50 }],
+      }).success,
+    ).toBe(true);
+
+    const bad = CreateQuoteSchema.safeParse({
+      ...validQuote,
+      items: [{ quantity: 1, unit_price: 50 }],
+    });
+    expect(bad.success).toBe(false);
+    expect(bad.error?.issues[0]).toMatchObject({
+      message: "Please select a product",
+      path: ["items", 0, "product_id"],
+    });
+  });
+
+  it("validates valid_until date format and rejects invalid formats", () => {
+    expect(
+      CreateQuoteSchema.safeParse({ ...validQuote, valid_until: null }).success,
+    ).toBe(true);
+    expect(
+      CreateQuoteSchema.safeParse({ ...validQuote, valid_until: "Dec 31" })
+        .error?.issues[0].message,
+    ).toBe("Valid until must be a date (YYYY-MM-DD)");
+  });
+
+  it("strips server-managed quote fields on create", () => {
+    const result = CreateQuoteSchema.safeParse({
+      ...validQuote,
+      quote_number: 5,
+      quote_prefix: "X",
+      converted_invoice_id: invoiceId,
+    });
+    expect(result.data).not.toHaveProperty("quote_number");
+    expect(result.data).not.toHaveProperty("converted_invoice_id");
+  });
+
+  it.each([
+    "draft",
+    "sent",
+    "accepted",
+    "declined",
+    "converted",
+  ])("accepts quote status %s", (status) => {
+    expect(QuoteStatusSchema.safeParse(status).success).toBe(true);
+  });
+
+  it("rejects unknown quote status", () => {
+    expect(QuoteStatusSchema.safeParse("expired").success).toBe(false);
+  });
+
+  it("validates UpdateQuoteSchema, UpdateQuoteStatusSchema, and ConvertQuoteSchema", () => {
+    expect(
+      UpdateQuoteSchema.safeParse({ ...validQuote, id: quoteId }).success,
+    ).toBe(true);
+    expect(
+      UpdateQuoteSchema.safeParse({ ...validQuote, id: "bad" }).success,
+    ).toBe(false);
+    expect(
+      UpdateQuoteStatusSchema.safeParse({ id: quoteId, status: "accepted" })
+        .success,
+    ).toBe(true);
+    expect(
+      ConvertQuoteSchema.safeParse({ id: quoteId, due_date: "2026-12-31" })
+        .success,
+    ).toBe(true);
+    expect(ConvertQuoteSchema.safeParse({ id: quoteId }).success).toBe(true);
+    expect(
+      ConvertQuoteSchema.safeParse({ id: quoteId, due_date: "bad" }).success,
+    ).toBe(false);
+  });
+
+  it("validates QuotePrefixSchema", () => {
+    expect(QuotePrefixSchema.parse(" QUO_2026-A ")).toBe("QUO_2026-A");
+    expect(QuotePrefixSchema.safeParse("").success).toBe(false);
+    expect(QuotePrefixSchema.safeParse("ABCDEFGHIJKLM").success).toBe(false);
+    expect(QuotePrefixSchema.safeParse("QU O").success).toBe(false);
   });
 });

@@ -203,9 +203,10 @@ describe("rebalanceOrgItems", () => {
 });
 
 describe("deleteOrgData", () => {
-  it("deletes the org's invoices, products, customers and settings", async () => {
+  it("deletes the org's quotes, invoices, products, customers and settings", async () => {
     await deleteOrgData("org_1");
     expect(sql.calls.map((c) => [c.text, c.values])).toEqual([
+      ["DELETE FROM quotes WHERE org_id = ?", ["org_1"]],
       ["DELETE FROM invoices WHERE org_id = ?", ["org_1"]],
       ["DELETE FROM products WHERE org_id = ?", ["org_1"]],
       ["DELETE FROM customers WHERE org_id = ?", ["org_1"]],
