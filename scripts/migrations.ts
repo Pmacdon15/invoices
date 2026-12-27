@@ -34,6 +34,9 @@ export function splitStatements(sql: string): string[] {
 
 type Env = Record<string, string | undefined>;
 
+/** The database to migrate: DATABASE_URL, or POSTGRES_URL from older Neon setups. */
+export const databaseUrl = (env: Env) => env.DATABASE_URL ?? env.POSTGRES_URL;
+
 /**
  * Why migrations should be skipped in this environment, or null to run them.
  * Only production deploys migrate: preview deploys share the production
@@ -41,7 +44,7 @@ type Env = Record<string, string | undefined>;
  * MIGRATE_DATABASE=1 runs them anywhere (e.g. against a local database).
  */
 export function skipReason(env: Env): string | null {
-  const url = env.DATABASE_URL ?? env.POSTGRES_URL;
+  const url = databaseUrl(env);
   const forced = env.MIGRATE_DATABASE === "1";
   if (env.VERCEL_ENV !== "production" && !forced) {
     return `not a production deploy (VERCEL_ENV=${env.VERCEL_ENV ?? "unset"})`;
@@ -73,7 +76,7 @@ export async function runMigrations({
     return 0;
   }
   const statements = migrationStatements(root);
-  await run((env.DATABASE_URL ?? env.POSTGRES_URL) as string, statements);
+  await run(databaseUrl(env) as string, statements);
   log(`[migrate] Applied ${statements.length} statements.`);
   return statements.length;
 }
