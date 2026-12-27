@@ -24,6 +24,7 @@
     "@clerk/themes": "^2.4.57",
     "@modelcontextprotocol/server": "^2.4.0",
     "@neondatabase/serverless": "^1.1.0",
+    "@sentry/nextjs": "^11.23.0",
     "@tanstack/pacer": "^0.21.1",
     "@tanstack/react-form": "^1.32.1",
     "@tanstack/react-query": "^5.100.14",
