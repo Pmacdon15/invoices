@@ -117,8 +117,7 @@ How it works:
 
 Setup:
 
-1. Run `migrations/2026-11-10-mcp-server.sql` once on an existing database. It adds the customer phone and address columns, one-off line item descriptions and the manual invoice total. `schema.sql` already includes them.
-   Also run `migrations/2026-11-11-invoice-due-date.sql` (payment due dates), `migrations/2026-11-11-invoice-numbers.sql` (sequential invoice numbers per organization, with the `org_settings` table that holds each organization's prefix and counter; it numbers existing invoices oldest first), and `migrations/2026-12-23-quotes.sql` (quotes, quote line items, and quote numbering in `org_settings`).
+1. Database changes live in `migrations/` and apply themselves: every production deploy runs `bun run db:migrate` (`scripts/migrate.ts`) before `next build`, all files in name order in one transaction. Preview deploys skip it, because they share the production database. Each file must stay safe to run again (`IF NOT EXISTS`), and a test runs them all twice against `schema.sql`. To change the schema, add a new dated file rather than editing an old one, and update `schema.sql` (which builds a fresh database from scratch) to match. To run them yourself against another database: `MIGRATE_DATABASE=1 DATABASE_URL=... bun run db:migrate`.
 2. In the Clerk dashboard's OAuth settings, turn on **Publish CIMD support** and **Publish DCR support**, so apps can connect with just the URL.
 3. Set the environment variables below in production.
 

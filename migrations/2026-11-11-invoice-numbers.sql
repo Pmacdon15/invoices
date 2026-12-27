@@ -1,4 +1,4 @@
--- Run once against an existing database (schema.sql already has these).
+-- Runs on every production deploy (scripts/migrate.ts), so it must stay safe to run again.
 -- Sequential, human-readable invoice numbers per organization (INV-0042),
 -- with a prefix each organization can change.
 
