@@ -1,4 +1,4 @@
--- Run once against an existing database (schema.sql already has these).
+-- Runs on every production deploy (scripts/migrate.ts), so it must stay safe to run again.
 -- Quotes (estimates/proposals) that can be sent to customers and converted into invoices.
 
 ALTER TABLE org_settings

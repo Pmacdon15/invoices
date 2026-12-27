@@ -1,4 +1,4 @@
--- Run once against an existing database (schema.sql already has these).
+-- Runs on every production deploy (scripts/migrate.ts), so it must stay safe to run again.
 -- Adds what the MCP server and the app need for customer contact details,
 -- one-off line items and a manual invoice total.
 

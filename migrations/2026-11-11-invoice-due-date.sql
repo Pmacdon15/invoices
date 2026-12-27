@@ -1,4 +1,4 @@
--- Run once against an existing database (schema.sql already has this).
+-- Runs on every production deploy (scripts/migrate.ts), so it must stay safe to run again.
 -- The date an invoice's payment is due; NULL means due upon receipt.
 
 ALTER TABLE invoices
