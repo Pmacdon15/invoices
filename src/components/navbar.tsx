@@ -10,7 +10,7 @@ import {
   useAuth,
 } from "@clerk/nextjs";
 import { dark } from "@clerk/themes";
-import { Menu, ReceiptText } from "lucide-react";
+import { Menu, ReceiptText, Settings } from "lucide-react";
 import type { Route } from "next";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
@@ -98,6 +98,19 @@ function NavLinkItems({
 // the modal opened from inside the mobile menu sheet was closed along with it.
 const ORGANIZATION_PROFILE_URL = "/organization";
 
+// Inside the mobile menu sheet, tapping Clerk's own "Manage" button closed the
+// popover and the sheet together and never reached the organization settings
+// (seen on Android with both the modal and the navigation modes). The mobile
+// switcher hides that button and the menu offers a plain link instead, which
+// behaves like every other menu link.
+const mobileSwitcherAppearance = {
+  elements: {
+    organizationSwitcherPopoverActionButton__manageOrganization: {
+      display: "none",
+    },
+  },
+};
+
 // Closes the mobile menu when the route changes, including navigations Clerk
 // starts itself (such as the organization switcher's "Manage").
 function CloseOnRouteChange({ onRouteChange }: { onRouteChange: () => void }) {
@@ -128,7 +141,7 @@ export function Navbar() {
     () => sheetContainer,
     [sheetContainer],
   );
-  const { has } = useAuth();
+  const { has, orgId } = useAuth();
 
   const hasStats = has ? has({ feature: "stats" }) : false;
   const filteredNavItems = navItems.filter((item) => {
@@ -235,10 +248,21 @@ export function Navbar() {
                 >
                   <Show when={"signed-in"}>
                     <OrganizationSwitcher
+                      appearance={mobileSwitcherAppearance}
                       afterCreateOrganizationUrl="/invoices"
                       organizationProfileMode="navigation"
                       organizationProfileUrl={ORGANIZATION_PROFILE_URL}
                     />
+                    {orgId ? (
+                      <Link
+                        href={ORGANIZATION_PROFILE_URL}
+                        className="flex items-center gap-2 text-lg font-medium transition-colors hover:text-primary"
+                        onClick={closeMobileMenu}
+                      >
+                        <Settings className="h-5 w-5" aria-hidden="true" />
+                        Manage organization
+                      </Link>
+                    ) : null}
                   </Show>
                   <React.Suspense
                     fallback={

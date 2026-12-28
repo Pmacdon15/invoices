@@ -16,6 +16,7 @@ const { auth, nav, onOrgSelect, switcherProps } = vi.hoisted(() => ({
   auth: {
     signedIn: false,
     has: undefined as undefined | ((p: { feature: string }) => boolean),
+    orgId: null as string | null,
   },
   nav: {
     pathname: "/" as string | null,
@@ -80,7 +81,7 @@ vi.mock("next/navigation", () => ({
 }));
 vi.mock("@clerk/themes", () => ({ dark: {} }));
 vi.mock("@clerk/nextjs", () => ({
-  useAuth: () => ({ has: auth.has }),
+  useAuth: () => ({ has: auth.has, orgId: auth.orgId }),
   Show: ({ when, children }: { when: string; children: ReactNode }) =>
     (when === "signed-in") === auth.signedIn ? children : null,
   SignInButton: ({ children }: { children: ReactNode }) => <>{children}</>,
@@ -109,6 +110,7 @@ describe("Navbar", () => {
   beforeEach(() => {
     auth.signedIn = false;
     auth.has = undefined;
+    auth.orgId = null;
     onOrgSelect.mockReset();
     switcherProps.length = 0;
     nav.pathname = "/";
@@ -283,6 +285,42 @@ describe("Navbar", () => {
         afterCreateOrganizationUrl: "/invoices",
       });
     }
+  });
+
+  it("hides Clerk's Manage button in the mobile switcher and links to the organization page instead", async () => {
+    auth.signedIn = true;
+    auth.orgId = "org_test";
+    render(<Navbar />);
+    await userEvent.click(screen.getByRole("button", { name: "Toggle menu" }));
+    const sheet = screen.getByRole("dialog");
+
+    const mobileSwitcher = switcherProps.at(-1);
+    expect(mobileSwitcher?.appearance).toEqual({
+      elements: {
+        organizationSwitcherPopoverActionButton__manageOrganization: {
+          display: "none",
+        },
+      },
+    });
+    expect(switcherProps[0]?.appearance).not.toHaveProperty("elements");
+
+    const manage = within(sheet).getByRole("link", {
+      name: "Manage organization",
+    });
+    expect(manage).toHaveAttribute("href", "/organization");
+    await userEvent.click(manage);
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  });
+
+  it("leaves out the Manage organization link without an active organization", async () => {
+    auth.signedIn = true;
+    render(<Navbar />);
+    await userEvent.click(screen.getByRole("button", { name: "Toggle menu" }));
+    expect(
+      within(screen.getByRole("dialog")).queryByRole("link", {
+        name: "Manage organization",
+      }),
+    ).not.toBeInTheDocument();
   });
 
   it("closes the mobile menu when Clerk navigates away, such as to Manage", async () => {
