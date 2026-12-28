@@ -1,5 +1,5 @@
 import "./helpers/dom";
-import { render, screen, within } from "@testing-library/react";
+import { act, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import {
   createContext,
@@ -10,9 +10,10 @@ import {
   useState,
 } from "react";
 import { createPortal } from "react-dom";
+import { createRoot } from "react-dom/client";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-const { auth, nav, onOrgSelect } = vi.hoisted(() => ({
+const { auth, nav, onOrgSelect, switcherProps } = vi.hoisted(() => ({
   auth: {
     signedIn: false,
     has: undefined as undefined | ((p: { feature: string }) => boolean),
@@ -21,13 +22,15 @@ const { auth, nav, onOrgSelect } = vi.hoisted(() => ({
     pathname: "/" as string | null,
   },
   onOrgSelect: vi.fn(),
+  switcherProps: [] as Record<string, unknown>[],
 }));
 
 const PortalRootContext = createContext<(() => HTMLElement | null) | null>(
   null,
 );
 
-function MockOrganizationSwitcher() {
+function MockOrganizationSwitcher(props: Record<string, unknown>) {
+  switcherProps.push(props);
   const [open, setOpen] = useState(false);
   const getContainer = useContext(PortalRootContext);
   const popoverRef = useRef<HTMLDivElement>(null);
@@ -42,7 +45,12 @@ function MockOrganizationSwitcher() {
     return () => document.removeEventListener("keydown", handleKeyDown);
   }, [open]);
 
-  const portalTarget = getContainer?.() ?? document.body;
+  // Like Clerk, ask for the container when the switcher mounts, not on every
+  // render.
+  const [portalTarget, setPortalTarget] = useState<HTMLElement | null>(null);
+  useEffect(() => {
+    setPortalTarget(getContainer?.() ?? document.body);
+  }, [getContainer]);
 
   return (
     <div data-testid="org-switcher">
@@ -50,6 +58,7 @@ function MockOrganizationSwitcher() {
         Switch organization
       </button>
       {open &&
+        portalTarget &&
         createPortal(
           <div
             ref={popoverRef}
@@ -108,6 +117,7 @@ describe("Navbar", () => {
     auth.signedIn = false;
     auth.has = undefined;
     onOrgSelect.mockReset();
+    switcherProps.length = 0;
     nav.pathname = "/";
   });
 
@@ -245,26 +255,153 @@ describe("Navbar", () => {
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
   });
 
-  it("keeps the mobile menu open when a Clerk overlay outside it is clicked, and closes on any other outside click", async () => {
-    // The modal sheet sets pointer-events: none on the body; Clerk's own
-    // overlays opt back in, so skip user-event's check here.
+  it("sends Manage on both org switchers to the organization page instead of a modal", async () => {
+    auth.signedIn = true;
+    render(<Navbar />);
+    await userEvent.click(screen.getByRole("button", { name: "Toggle menu" }));
+    expect(screen.getAllByTestId("org-switcher")).toHaveLength(2);
+    expect(switcherProps.length).toBeGreaterThanOrEqual(2);
+    for (const props of switcherProps) {
+      expect(props).toMatchObject({
+        organizationProfileMode: "navigation",
+        organizationProfileUrl: "/organization",
+        afterCreateOrganizationUrl: "/invoices",
+      });
+    }
+  });
+
+  it("closes the mobile menu when Clerk navigates away, such as to Manage", async () => {
+    auth.signedIn = true;
+    const { rerender } = render(<Navbar />);
+    await userEvent.click(screen.getByRole("button", { name: "Toggle menu" }));
+    expect(screen.getByRole("dialog")).toBeInTheDocument();
+
+    // A re-render on the same route leaves the menu open.
+    rerender(<Navbar />);
+    expect(screen.getByRole("dialog")).toBeInTheDocument();
+
+    nav.pathname = "/organization";
+    rerender(<Navbar />);
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  });
+
+  it("keeps the mobile menu open for taps and focus in Clerk's own React root, inside or outside the menu", async () => {
+    // Clerk draws its dropdown and dialogs from a separate React root, so
+    // React never sees them as part of the menu. Its buttons act on click,
+    // and Manage and Create remove the dropdown while they do.
+    const user = userEvent.setup({ pointerEventsCheck: 0 });
+    auth.signedIn = true;
+    render(<Navbar />);
+    await user.click(screen.getByRole("button", { name: "Toggle menu" }));
+    const sheet = screen.getByRole("dialog");
+
+    const onSwitch = vi.fn();
+    const onManage = vi.fn();
+    const insideHost = document.createElement("div");
+    const outsideHost = document.createElement("div");
+    sheet.append(insideHost);
+    document.body.append(outsideHost);
+    const insideRoot = createRoot(insideHost);
+    const outsideRoot = createRoot(outsideHost);
+
+    function ClerkLikeDropdown({ label }: { label: string }) {
+      const [open, setOpen] = useState(true);
+      if (!open) return null;
+      return (
+        <div className="cl-organizationSwitcherPopoverCard">
+          <button type="button" onClick={() => onSwitch(label)}>
+            {`Switch in ${label}`}
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setOpen(false);
+              onManage(label);
+            }}
+          >
+            {`Manage in ${label}`}
+          </button>
+        </div>
+      );
+    }
+
+    await act(async () => {
+      insideRoot.render(<ClerkLikeDropdown label="menu" />);
+      outsideRoot.render(<ClerkLikeDropdown label="body" />);
+    });
+
+    for (const label of ["menu", "body"]) {
+      const switchButton = () =>
+        screen.getByRole("button", { name: `Switch in ${label}` });
+
+      await user.pointer({ keys: "[TouchA]", target: switchButton() });
+      expect(onSwitch).toHaveBeenLastCalledWith(label);
+      expect(screen.getByRole("dialog")).toBeInTheDocument();
+
+      // A mouse click is checked on pointerdown instead of on click.
+      await user.click(switchButton());
+      expect(screen.getByRole("dialog")).toBeInTheDocument();
+
+      act(() => switchButton().focus());
+      expect(screen.getByRole("dialog")).toBeInTheDocument();
+
+      await user.pointer({
+        keys: "[TouchA]",
+        target: screen.getByRole("button", { name: `Manage in ${label}` }),
+      });
+      expect(onManage).toHaveBeenLastCalledWith(label);
+      expect(screen.getByRole("dialog")).toBeInTheDocument();
+    }
+
+    act(() => {
+      insideRoot.unmount();
+      outsideRoot.unmount();
+    });
+    outsideHost.remove();
+  });
+
+  it("closes the mobile menu when the dimmed page behind it is tapped, and only then", async () => {
     const user = userEvent.setup({ pointerEventsCheck: 0 });
     render(
       <>
         <Navbar />
-        <div className="cl-modalBackdrop">
-          <span data-testid="clerk-overlay" />
-        </div>
         <div data-testid="page" />
       </>,
     );
     await user.click(screen.getByRole("button", { name: "Toggle menu" }));
 
-    await user.click(screen.getByTestId("clerk-overlay"));
+    await user.click(screen.getByTestId("page"));
     expect(screen.getByRole("dialog")).toBeInTheDocument();
 
-    await user.click(screen.getByTestId("page"));
+    await user.pointer({
+      keys: "[TouchA]",
+      target: screen.getByTestId("mobile-menu-backdrop"),
+    });
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(
+      screen.queryByTestId("mobile-menu-backdrop"),
+    ).not.toBeInTheDocument();
+  });
+
+  it("leaves the page tappable while the mobile menu is open, so Clerk's own layers get taps", async () => {
+    // A modal sheet sets pointer-events: none on the body, and taps on
+    // anything Clerk draws outside the sheet would fall through to what's
+    // underneath. user-event refuses to tap such an element.
+    const user = userEvent.setup();
+    const onTap = vi.fn();
+    render(
+      <>
+        <Navbar />
+        <button type="button" className="cl-modalBackdrop" onClick={onTap}>
+          Clerk layer
+        </button>
+      </>,
+    );
+    await user.click(screen.getByRole("button", { name: "Toggle menu" }));
+    expect(document.body.style.pointerEvents).not.toBe("none");
+    await user.click(screen.getByRole("button", { name: "Clerk layer" }));
+    expect(onTap).toHaveBeenCalled();
+    expect(screen.getByRole("dialog")).toBeInTheDocument();
   });
 
   it("offers sign in from the mobile menu when signed out", async () => {

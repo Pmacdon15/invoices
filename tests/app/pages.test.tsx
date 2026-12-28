@@ -135,14 +135,19 @@ vi.mock("@clerk/nextjs", () => ({
   PricingTable: (props: { for: string }) => (
     <div data-testid="pricing" data-for={props.for} />
   ),
+  OrganizationProfile: (props: { routing: string }) => (
+    <div data-testid="org-profile" data-routing={props.routing} />
+  ),
   ClerkProvider: ({ children }: { children: ReactNode }) => children,
 }));
+vi.mock("@clerk/themes", () => ({ dark: {} }));
 
 import CustomersPage from "@/app/customers/page";
 import InvoicePage from "@/app/invoices/[id]/page";
 import NewInvoicePage from "@/app/invoices/new/page";
 import InvoicesPage from "@/app/invoices/page";
 import McpPage, { metadata as mcpMetadata } from "@/app/mcp/page";
+import OrganizationPage from "@/app/organization/page";
 import Home from "@/app/page";
 import PlansPage from "@/app/plans/page";
 import PrivacyPage from "@/app/privacy/page";
@@ -457,6 +462,17 @@ describe("static pages", () => {
     expect(screen.getByTestId("pricing")).toHaveAttribute(
       "data-for",
       "organization",
+    );
+  });
+
+  it("organization shows Clerk's organization profile as a page", () => {
+    render(<OrganizationPage />);
+    expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent(
+      "Manage organization",
+    );
+    expect(screen.getByTestId("org-profile")).toHaveAttribute(
+      "data-routing",
+      "hash",
     );
   });
 

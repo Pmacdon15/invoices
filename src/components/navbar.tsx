@@ -26,15 +26,6 @@ import {
 } from "@/components/ui/sheet";
 import { cn } from "@/lib/utils";
 
-const CLERK_PORTAL_SELECTOR =
-  ".cl-rootBox, .cl-popoverBox, .cl-modalBackdrop, .cl-portal";
-
-function isInsideClerkPortal(target: EventTarget | null): boolean {
-  return (
-    target instanceof Element && Boolean(target.closest(CLERK_PORTAL_SELECTOR))
-  );
-}
-
 const navItems = [
   { title: "Home", href: "/" },
   { title: "Customers", href: "/customers" },
@@ -94,6 +85,23 @@ function NavLinkItems({
   );
 }
 
+// Where the organization switcher's "Manage" goes: a full page, which reads
+// better than a modal on a phone and in the installed app.
+const ORGANIZATION_PROFILE_URL = "/organization";
+
+// Closes the mobile menu when the route changes, including navigations Clerk
+// starts itself (such as the organization switcher's "Manage").
+function CloseOnRouteChange({ onRouteChange }: { onRouteChange: () => void }) {
+  const pathname = usePathname();
+  const lastPathname = React.useRef(pathname);
+  React.useEffect(() => {
+    if (pathname === lastPathname.current) return;
+    lastPathname.current = pathname;
+    onRouteChange();
+  }, [pathname, onRouteChange]);
+  return null;
+}
+
 function ActiveNavLinkItems(props: {
   items: readonly { title: string; href: string }[];
   variant: "desktop" | "mobile";
@@ -105,12 +113,13 @@ function ActiveNavLinkItems(props: {
 
 export function Navbar() {
   const [isOpen, setIsOpen] = React.useState(false);
-  const [sheetContainer, setSheetContainer] =
-    React.useState<HTMLDivElement | null>(null);
-  const getPortalContainer = React.useCallback(
-    () => sheetContainer,
-    [sheetContainer],
-  );
+  // A ref, not state: Clerk asks for the container once, when it mounts the
+  // switcher. State is still null at that point, so Clerk fell back to
+  // document.body, where the modal sheet's pointer blocking made taps on its
+  // dropdown fall through to the menu links underneath.
+  const sheetRef = React.useRef<HTMLDivElement>(null);
+  const getPortalContainer = React.useCallback(() => sheetRef.current, []);
+
   const { has } = useAuth();
 
   const hasStats = has ? has({ feature: "stats" }) : false;
@@ -118,7 +127,7 @@ export function Navbar() {
     if (item.title === "Stats" && !hasStats) return false;
     return true;
   });
-  const closeMobileMenu = () => setIsOpen(false);
+  const closeMobileMenu = React.useCallback(() => setIsOpen(false), []);
 
   return (
     <header className="sticky top-0 z-50 w-full bg-sidebar text-sidebar-foreground shadow-md">
@@ -162,6 +171,8 @@ export function Navbar() {
               <OrganizationSwitcher
                 appearance={{ theme: dark }}
                 afterCreateOrganizationUrl="/invoices"
+                organizationProfileMode="navigation"
+                organizationProfileUrl={ORGANIZATION_PROFILE_URL}
               />
             </div>
           </Show>
@@ -169,7 +180,27 @@ export function Navbar() {
 
         {/* Mobile Navigation */}
         <div className="flex items-center md:hidden">
-          <Sheet open={isOpen} onOpenChange={setIsOpen}>
+          <React.Suspense fallback={null}>
+            <CloseOnRouteChange onRouteChange={closeMobileMenu} />
+          </React.Suspense>
+          {/*
+           * The menu is a non-modal sheet that only closes on purpose: its X,
+           * Escape, a menu link, a route change, or a tap on the dimmed page
+           * behind it. Clerk's organization switcher draws its dropdown and
+           * dialogs from its own React root. With a modal sheet, its
+           * "click outside" handling, focus trap and pointer blocking kept
+           * taps on phones from reaching Clerk: the menu closed instead of
+           * switching the organization, opening Manage or Create.
+           */}
+          {isOpen ? (
+            <div
+              aria-hidden="true"
+              data-testid="mobile-menu-backdrop"
+              className="fixed inset-0 z-50 bg-black/50 animate-in fade-in-0"
+              onClick={closeMobileMenu}
+            />
+          ) : null}
+          <Sheet open={isOpen} onOpenChange={setIsOpen} modal={false}>
             <SheetTrigger asChild>
               <Button
                 variant="ghost"
@@ -180,16 +211,12 @@ export function Navbar() {
               </Button>
             </SheetTrigger>
             <SheetContent
-              ref={setSheetContainer}
+              ref={sheetRef}
               className="pl-4"
-              onInteractOutside={(event) => {
-                if (isInsideClerkPortal(event.target)) {
-                  event.preventDefault();
-                }
-              }}
+              onInteractOutside={(event) => event.preventDefault()}
               onEscapeKeyDown={(event) => {
                 if (
-                  sheetContainer?.querySelector(
+                  sheetRef.current?.querySelector(
                     ".cl-popoverBox, .cl-modalBackdrop",
                   )
                 ) {
@@ -212,7 +239,11 @@ export function Navbar() {
                   aria-label="Mobile navigation"
                 >
                   <Show when={"signed-in"}>
-                    <OrganizationSwitcher afterCreateOrganizationUrl="/invoices" />
+                    <OrganizationSwitcher
+                      afterCreateOrganizationUrl="/invoices"
+                      organizationProfileMode="navigation"
+                      organizationProfileUrl={ORGANIZATION_PROFILE_URL}
+                    />
                   </Show>
                   <React.Suspense
                     fallback={

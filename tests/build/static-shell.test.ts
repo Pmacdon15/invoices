@@ -97,6 +97,7 @@ describe.skipIf(!built && !process.env.REQUIRE_BUILD)(
         "/invoices/[id]",
         "/stats",
         "/plans",
+        "/organization",
         "/privacy",
         "/terms",
         "/mcp",

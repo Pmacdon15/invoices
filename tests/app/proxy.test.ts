@@ -51,6 +51,7 @@ const signedInPages = [
   "/customers",
   "/customers?page=2",
   "/products",
+  "/organization",
 ];
 
 describe("proxy", () => {
@@ -111,6 +112,7 @@ describe("proxy matcher", () => {
       "/stats",
       "/invoices/1",
       "/quotes/1",
+      "/organization",
       "/api/webhooks/clerk",
     ]) {
       expect(matches(path), path).toBe(true);
