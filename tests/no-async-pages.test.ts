@@ -34,6 +34,7 @@ describe("route discovery", () => {
       "src/app/quotes/[id]/page.tsx",
       "src/app/stats/page.tsx",
       "src/app/plans/page.tsx",
+      "src/app/organization/page.tsx",
       "src/app/privacy/page.tsx",
       "src/app/terms/page.tsx",
       "src/app/mcp/page.tsx",

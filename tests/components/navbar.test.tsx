@@ -12,7 +12,7 @@ import {
 import { createPortal } from "react-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-const { auth, nav, onOrgSelect } = vi.hoisted(() => ({
+const { auth, nav, onOrgSelect, switcherProps } = vi.hoisted(() => ({
   auth: {
     signedIn: false,
     has: undefined as undefined | ((p: { feature: string }) => boolean),
@@ -21,13 +21,15 @@ const { auth, nav, onOrgSelect } = vi.hoisted(() => ({
     pathname: "/" as string | null,
   },
   onOrgSelect: vi.fn(),
+  switcherProps: [] as Record<string, unknown>[],
 }));
 
 const PortalRootContext = createContext<(() => HTMLElement | null) | null>(
   null,
 );
 
-function MockOrganizationSwitcher() {
+function MockOrganizationSwitcher(props: Record<string, unknown>) {
+  switcherProps.push(props);
   const [open, setOpen] = useState(false);
   const getContainer = useContext(PortalRootContext);
   const popoverRef = useRef<HTMLDivElement>(null);
@@ -108,6 +110,7 @@ describe("Navbar", () => {
     auth.signedIn = false;
     auth.has = undefined;
     onOrgSelect.mockReset();
+    switcherProps.length = 0;
     nav.pathname = "/";
   });
 
@@ -264,6 +267,36 @@ describe("Navbar", () => {
     expect(screen.getByRole("dialog")).toBeInTheDocument();
 
     await user.click(screen.getByTestId("page"));
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  });
+
+  it("sends Manage on both org switchers to the organization page instead of a modal", async () => {
+    auth.signedIn = true;
+    render(<Navbar />);
+    await userEvent.click(screen.getByRole("button", { name: "Toggle menu" }));
+    expect(screen.getAllByTestId("org-switcher")).toHaveLength(2);
+    expect(switcherProps.length).toBeGreaterThanOrEqual(2);
+    for (const props of switcherProps) {
+      expect(props).toMatchObject({
+        organizationProfileMode: "navigation",
+        organizationProfileUrl: "/organization",
+        afterCreateOrganizationUrl: "/invoices",
+      });
+    }
+  });
+
+  it("closes the mobile menu when Clerk navigates away, such as to Manage", async () => {
+    auth.signedIn = true;
+    const { rerender } = render(<Navbar />);
+    await userEvent.click(screen.getByRole("button", { name: "Toggle menu" }));
+    expect(screen.getByRole("dialog")).toBeInTheDocument();
+
+    // A re-render on the same route leaves the menu open.
+    rerender(<Navbar />);
+    expect(screen.getByRole("dialog")).toBeInTheDocument();
+
+    nav.pathname = "/organization";
+    rerender(<Navbar />);
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
   });
 

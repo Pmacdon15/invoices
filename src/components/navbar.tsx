@@ -94,6 +94,23 @@ function NavLinkItems({
   );
 }
 
+// Where the organization switcher's "Manage" goes. A page, not Clerk's modal:
+// the modal opened from inside the mobile menu sheet was closed along with it.
+const ORGANIZATION_PROFILE_URL = "/organization";
+
+// Closes the mobile menu when the route changes, including navigations Clerk
+// starts itself (such as the organization switcher's "Manage").
+function CloseOnRouteChange({ onRouteChange }: { onRouteChange: () => void }) {
+  const pathname = usePathname();
+  const lastPathname = React.useRef(pathname);
+  React.useEffect(() => {
+    if (pathname === lastPathname.current) return;
+    lastPathname.current = pathname;
+    onRouteChange();
+  }, [pathname, onRouteChange]);
+  return null;
+}
+
 function ActiveNavLinkItems(props: {
   items: readonly { title: string; href: string }[];
   variant: "desktop" | "mobile";
@@ -118,7 +135,7 @@ export function Navbar() {
     if (item.title === "Stats" && !hasStats) return false;
     return true;
   });
-  const closeMobileMenu = () => setIsOpen(false);
+  const closeMobileMenu = React.useCallback(() => setIsOpen(false), []);
 
   return (
     <header className="sticky top-0 z-50 w-full bg-sidebar text-sidebar-foreground shadow-md">
@@ -162,6 +179,8 @@ export function Navbar() {
               <OrganizationSwitcher
                 appearance={{ theme: dark }}
                 afterCreateOrganizationUrl="/invoices"
+                organizationProfileMode="navigation"
+                organizationProfileUrl={ORGANIZATION_PROFILE_URL}
               />
             </div>
           </Show>
@@ -169,6 +188,9 @@ export function Navbar() {
 
         {/* Mobile Navigation */}
         <div className="flex items-center md:hidden">
+          <React.Suspense fallback={null}>
+            <CloseOnRouteChange onRouteChange={closeMobileMenu} />
+          </React.Suspense>
           <Sheet open={isOpen} onOpenChange={setIsOpen}>
             <SheetTrigger asChild>
               <Button
@@ -212,7 +234,11 @@ export function Navbar() {
                   aria-label="Mobile navigation"
                 >
                   <Show when={"signed-in"}>
-                    <OrganizationSwitcher afterCreateOrganizationUrl="/invoices" />
+                    <OrganizationSwitcher
+                      afterCreateOrganizationUrl="/invoices"
+                      organizationProfileMode="navigation"
+                      organizationProfileUrl={ORGANIZATION_PROFILE_URL}
+                    />
                   </Show>
                   <React.Suspense
                     fallback={
