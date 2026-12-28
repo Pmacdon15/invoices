@@ -26,34 +26,6 @@ import {
 } from "@/components/ui/sheet";
 import { cn } from "@/lib/utils";
 
-// Anything Clerk draws: its elements all carry a `cl-` class, and its
-// popovers and modals sit in Floating UI portals with focus guards around them.
-const CLERK_ELEMENT_SELECTOR = [
-  '[class^="cl-"]',
-  '[class*=" cl-"]',
-  "[data-floating-ui-portal]",
-  "[data-floating-ui-focus-guard]",
-].join(", ");
-
-/**
- * Whether a tap or focus change "outside" the mobile menu came from Clerk's
- * UI, so the menu should stay open.
- *
- * Clerk renders from its own React root, so Radix counts taps in Clerk's
- * popover as outside the menu. On a touch screen Radix only checks the tap on
- * the following click, and by then the button the person tapped may already
- * be gone: Clerk's "Manage" and "Create organization" close the popover in
- * their click handler. A node that has left the page can't be a tap on the
- * page itself, so it keeps the menu open too.
- */
-export function isFromClerkUi(target: EventTarget | null): boolean {
-  if (!(target instanceof Node)) return false;
-  if (!target.isConnected) return true;
-  return (
-    target instanceof Element && Boolean(target.closest(CLERK_ELEMENT_SELECTOR))
-  );
-}
-
 const navItems = [
   { title: "Home", href: "/" },
   { title: "Customers", href: "/customers" },
@@ -141,12 +113,13 @@ function ActiveNavLinkItems(props: {
 
 export function Navbar() {
   const [isOpen, setIsOpen] = React.useState(false);
-  const [sheetContainer, setSheetContainer] =
-    React.useState<HTMLDivElement | null>(null);
-  const getPortalContainer = React.useCallback(
-    () => sheetContainer,
-    [sheetContainer],
-  );
+  // A ref, not state: Clerk asks for the container once, when it mounts the
+  // switcher. State is still null at that point, so Clerk fell back to
+  // document.body, where the modal sheet's pointer blocking made taps on its
+  // dropdown fall through to the menu links underneath.
+  const sheetRef = React.useRef<HTMLDivElement>(null);
+  const getPortalContainer = React.useCallback(() => sheetRef.current, []);
+
   const { has } = useAuth();
 
   const hasStats = has ? has({ feature: "stats" }) : false;
@@ -210,7 +183,24 @@ export function Navbar() {
           <React.Suspense fallback={null}>
             <CloseOnRouteChange onRouteChange={closeMobileMenu} />
           </React.Suspense>
-          <Sheet open={isOpen} onOpenChange={setIsOpen}>
+          {/*
+           * The menu is a non-modal sheet that only closes on purpose: its X,
+           * Escape, a menu link, a route change, or a tap on the dimmed page
+           * behind it. Clerk's organization switcher draws its dropdown and
+           * dialogs from its own React root. With a modal sheet, its
+           * "click outside" handling, focus trap and pointer blocking kept
+           * taps on phones from reaching Clerk: the menu closed instead of
+           * switching the organization, opening Manage or Create.
+           */}
+          {isOpen ? (
+            <div
+              aria-hidden="true"
+              data-testid="mobile-menu-backdrop"
+              className="fixed inset-0 z-50 bg-black/50 animate-in fade-in-0"
+              onClick={closeMobileMenu}
+            />
+          ) : null}
+          <Sheet open={isOpen} onOpenChange={setIsOpen} modal={false}>
             <SheetTrigger asChild>
               <Button
                 variant="ghost"
@@ -221,16 +211,12 @@ export function Navbar() {
               </Button>
             </SheetTrigger>
             <SheetContent
-              ref={setSheetContainer}
+              ref={sheetRef}
               className="pl-4"
-              onInteractOutside={(event) => {
-                if (isFromClerkUi(event.target)) {
-                  event.preventDefault();
-                }
-              }}
+              onInteractOutside={(event) => event.preventDefault()}
               onEscapeKeyDown={(event) => {
                 if (
-                  sheetContainer?.querySelector(
+                  sheetRef.current?.querySelector(
                     ".cl-popoverBox, .cl-modalBackdrop",
                   )
                 ) {
