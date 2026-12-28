@@ -10,7 +10,7 @@ import {
   useAuth,
 } from "@clerk/nextjs";
 import { dark } from "@clerk/themes";
-import { Menu, ReceiptText, Settings } from "lucide-react";
+import { Menu, ReceiptText } from "lucide-react";
 import type { Route } from "next";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
@@ -26,12 +26,31 @@ import {
 } from "@/components/ui/sheet";
 import { cn } from "@/lib/utils";
 
-const CLERK_PORTAL_SELECTOR =
-  ".cl-rootBox, .cl-popoverBox, .cl-modalBackdrop, .cl-portal";
+// Anything Clerk draws: its elements all carry a `cl-` class, and its
+// popovers and modals sit in Floating UI portals with focus guards around them.
+const CLERK_ELEMENT_SELECTOR = [
+  '[class^="cl-"]',
+  '[class*=" cl-"]',
+  "[data-floating-ui-portal]",
+  "[data-floating-ui-focus-guard]",
+].join(", ");
 
-function isInsideClerkPortal(target: EventTarget | null): boolean {
+/**
+ * Whether a tap or focus change "outside" the mobile menu came from Clerk's
+ * UI, so the menu should stay open.
+ *
+ * Clerk renders from its own React root, so Radix counts taps in Clerk's
+ * popover as outside the menu. On a touch screen Radix only checks the tap on
+ * the following click, and by then the button the person tapped may already
+ * be gone: Clerk's "Manage" and "Create organization" close the popover in
+ * their click handler. A node that has left the page can't be a tap on the
+ * page itself, so it keeps the menu open too.
+ */
+export function isFromClerkUi(target: EventTarget | null): boolean {
+  if (!(target instanceof Node)) return false;
+  if (!target.isConnected) return true;
   return (
-    target instanceof Element && Boolean(target.closest(CLERK_PORTAL_SELECTOR))
+    target instanceof Element && Boolean(target.closest(CLERK_ELEMENT_SELECTOR))
   );
 }
 
@@ -94,22 +113,9 @@ function NavLinkItems({
   );
 }
 
-// Where the organization switcher's "Manage" goes. A page, not Clerk's modal:
-// the modal opened from inside the mobile menu sheet was closed along with it.
+// Where the organization switcher's "Manage" goes: a full page, which reads
+// better than a modal on a phone and in the installed app.
 const ORGANIZATION_PROFILE_URL = "/organization";
-
-// Inside the mobile menu sheet, tapping Clerk's own "Manage" button closed the
-// popover and the sheet together and never reached the organization settings
-// (seen on Android with both the modal and the navigation modes). The mobile
-// switcher hides that button and the menu offers a plain link instead, which
-// behaves like every other menu link.
-const mobileSwitcherAppearance = {
-  elements: {
-    organizationSwitcherPopoverActionButton__manageOrganization: {
-      display: "none",
-    },
-  },
-};
 
 // Closes the mobile menu when the route changes, including navigations Clerk
 // starts itself (such as the organization switcher's "Manage").
@@ -141,7 +147,7 @@ export function Navbar() {
     () => sheetContainer,
     [sheetContainer],
   );
-  const { has, orgId } = useAuth();
+  const { has } = useAuth();
 
   const hasStats = has ? has({ feature: "stats" }) : false;
   const filteredNavItems = navItems.filter((item) => {
@@ -218,7 +224,7 @@ export function Navbar() {
               ref={setSheetContainer}
               className="pl-4"
               onInteractOutside={(event) => {
-                if (isInsideClerkPortal(event.target)) {
+                if (isFromClerkUi(event.target)) {
                   event.preventDefault();
                 }
               }}
@@ -248,21 +254,10 @@ export function Navbar() {
                 >
                   <Show when={"signed-in"}>
                     <OrganizationSwitcher
-                      appearance={mobileSwitcherAppearance}
                       afterCreateOrganizationUrl="/invoices"
                       organizationProfileMode="navigation"
                       organizationProfileUrl={ORGANIZATION_PROFILE_URL}
                     />
-                    {orgId ? (
-                      <Link
-                        href={ORGANIZATION_PROFILE_URL}
-                        className="flex items-center gap-2 text-lg font-medium transition-colors hover:text-primary"
-                        onClick={closeMobileMenu}
-                      >
-                        <Settings className="h-5 w-5" aria-hidden="true" />
-                        Manage organization
-                      </Link>
-                    ) : null}
                   </Show>
                   <React.Suspense
                     fallback={

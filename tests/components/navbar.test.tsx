@@ -16,7 +16,6 @@ const { auth, nav, onOrgSelect, switcherProps } = vi.hoisted(() => ({
   auth: {
     signedIn: false,
     has: undefined as undefined | ((p: { feature: string }) => boolean),
-    orgId: null as string | null,
   },
   nav: {
     pathname: "/" as string | null,
@@ -81,7 +80,7 @@ vi.mock("next/navigation", () => ({
 }));
 vi.mock("@clerk/themes", () => ({ dark: {} }));
 vi.mock("@clerk/nextjs", () => ({
-  useAuth: () => ({ has: auth.has, orgId: auth.orgId }),
+  useAuth: () => ({ has: auth.has }),
   Show: ({ when, children }: { when: string; children: ReactNode }) =>
     (when === "signed-in") === auth.signedIn ? children : null,
   SignInButton: ({ children }: { children: ReactNode }) => <>{children}</>,
@@ -102,7 +101,7 @@ vi.mock("@clerk/nextjs", () => ({
   ),
 }));
 
-import { Navbar } from "@/components/navbar";
+import { isFromClerkUi, Navbar } from "@/components/navbar";
 
 const desktopNav = () => screen.getAllByRole("navigation")[0];
 
@@ -110,7 +109,6 @@ describe("Navbar", () => {
   beforeEach(() => {
     auth.signedIn = false;
     auth.has = undefined;
-    auth.orgId = null;
     onOrgSelect.mockReset();
     switcherProps.length = 0;
     nav.pathname = "/";
@@ -287,42 +285,6 @@ describe("Navbar", () => {
     }
   });
 
-  it("hides Clerk's Manage button in the mobile switcher and links to the organization page instead", async () => {
-    auth.signedIn = true;
-    auth.orgId = "org_test";
-    render(<Navbar />);
-    await userEvent.click(screen.getByRole("button", { name: "Toggle menu" }));
-    const sheet = screen.getByRole("dialog");
-
-    const mobileSwitcher = switcherProps.at(-1);
-    expect(mobileSwitcher?.appearance).toEqual({
-      elements: {
-        organizationSwitcherPopoverActionButton__manageOrganization: {
-          display: "none",
-        },
-      },
-    });
-    expect(switcherProps[0]?.appearance).not.toHaveProperty("elements");
-
-    const manage = within(sheet).getByRole("link", {
-      name: "Manage organization",
-    });
-    expect(manage).toHaveAttribute("href", "/organization");
-    await userEvent.click(manage);
-    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
-  });
-
-  it("leaves out the Manage organization link without an active organization", async () => {
-    auth.signedIn = true;
-    render(<Navbar />);
-    await userEvent.click(screen.getByRole("button", { name: "Toggle menu" }));
-    expect(
-      within(screen.getByRole("dialog")).queryByRole("link", {
-        name: "Manage organization",
-      }),
-    ).not.toBeInTheDocument();
-  });
-
   it("closes the mobile menu when Clerk navigates away, such as to Manage", async () => {
     auth.signedIn = true;
     const { rerender } = render(<Navbar />);
@@ -335,6 +297,54 @@ describe("Navbar", () => {
 
     nav.pathname = "/organization";
     rerender(<Navbar />);
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  });
+
+  it("keeps the mobile menu open when a touch on Clerk's Manage closes Clerk's popover first", async () => {
+    // Clerk draws its popover from its own React root, so Radix sees it as
+    // outside the menu, and "Manage" removes the popover in its click handler,
+    // before Radix checks the tap (which on touch happens on the click).
+    const user = userEvent.setup({ pointerEventsCheck: 0 });
+    auth.signedIn = true;
+    render(<Navbar />);
+    await user.click(screen.getByRole("button", { name: "Toggle menu" }));
+    expect(screen.getByRole("dialog")).toBeInTheDocument();
+
+    const popover = document.createElement("div");
+    popover.setAttribute("data-floating-ui-portal", "");
+    const card = document.createElement("div");
+    card.className = "cl-organizationSwitcherPopoverCard";
+    const manage = document.createElement("button");
+    manage.type = "button";
+    manage.className =
+      "cl-organizationSwitcherPopoverActionButton cl-organizationSwitcherPopoverActionButton__manageOrganization";
+    manage.textContent = "Manage";
+    const onManage = vi.fn(() => popover.remove());
+    manage.addEventListener("click", onManage);
+    card.append(manage);
+    popover.append(card);
+    document.body.append(popover);
+
+    await user.pointer({ keys: "[TouchA]", target: manage });
+
+    expect(onManage).toHaveBeenCalled();
+    expect(manage.isConnected).toBe(false);
+    expect(screen.getByRole("dialog")).toBeInTheDocument();
+  });
+
+  it("still closes the mobile menu on a touch outside it that isn't Clerk's", async () => {
+    const user = userEvent.setup({ pointerEventsCheck: 0 });
+    render(
+      <>
+        <Navbar />
+        <div data-testid="page" />
+      </>,
+    );
+    await user.click(screen.getByRole("button", { name: "Toggle menu" }));
+    await user.pointer({
+      keys: "[TouchA]",
+      target: screen.getByTestId("page"),
+    });
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
   });
 
@@ -356,5 +366,49 @@ describe("Navbar", () => {
     for (const link of within(desktopNav()).getAllByRole("link")) {
       expect(link).not.toHaveAttribute("aria-current");
     }
+  });
+});
+
+describe("isFromClerkUi", () => {
+  it("is false for no target or a non-node", () => {
+    expect(isFromClerkUi(null)).toBe(false);
+    expect(isFromClerkUi(window)).toBe(false);
+  });
+
+  it("is true for a node that already left the page", () => {
+    const button = document.createElement("button");
+    expect(isFromClerkUi(button)).toBe(true);
+  });
+
+  it("is true inside Clerk elements and their portals", () => {
+    const portal = document.createElement("div");
+    portal.setAttribute("data-floating-ui-portal", "");
+    const inner = document.createElement("span");
+    portal.append(inner);
+    const guard = document.createElement("span");
+    guard.setAttribute("data-floating-ui-focus-guard", "");
+    const modal = document.createElement("div");
+    modal.className = "foo cl-modalBackdrop";
+    const first = document.createElement("div");
+    first.className = "cl-rootBox other";
+    document.body.append(portal, guard, modal, first);
+    for (const node of [inner, guard, modal, first]) {
+      expect(isFromClerkUi(node)).toBe(true);
+    }
+    portal.remove();
+    guard.remove();
+    modal.remove();
+    first.remove();
+  });
+
+  it("is false for a connected page node or text without Clerk around it", () => {
+    const div = document.createElement("div");
+    div.className = "decl-box";
+    const text = document.createTextNode("hi");
+    document.body.append(div, text);
+    expect(isFromClerkUi(div)).toBe(false);
+    expect(isFromClerkUi(text)).toBe(false);
+    div.remove();
+    text.remove();
   });
 });
