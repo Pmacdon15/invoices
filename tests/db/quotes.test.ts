@@ -793,6 +793,11 @@ describe("getQuotePdfDb & sendQuoteDb", () => {
     expect(email).toContain("QUO-0042.pdf");
     expect(email).toContain("Ann &lt;script&gt;");
     expect(email).toContain("admin@acme.test");
+    // Questions go to the org's admin, not back to the customer.
+    expect(email).toContain(
+      'please reach out to us at <a href="mailto:admin@acme.test"',
+    );
+    expect(email).not.toContain(`mailto:${quoteRow.customer_email}`);
     expect(email).toContain("Valid for 30 days");
     expect(email).toContain("Tax (15%)");
     expect(email).toContain("Estimated Total");
@@ -831,6 +836,9 @@ describe("getQuotePdfDb & sendQuoteDb", () => {
     expect(email).toContain("quote-quo-1.pdf");
     expect(email).not.toContain("Tax (");
     expect(email).not.toContain("organization administrator");
+    // With no admin email, the contact line names the org instead.
+    expect(email).not.toContain("mailto:");
+    expect(email).toContain("please reach out to <strong>Acme Co</strong>.");
   });
 
   it("sendQuoteDb throws when status update returns no row", async () => {
