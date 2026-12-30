@@ -812,6 +812,11 @@ describe("sendInvoiceDb", () => {
     );
     expect(raw).toContain('src="https://img.test/logo.png"');
     expect(raw).toContain("admin@shop.test");
+    // Questions go to the org's admin, not back to the customer.
+    expect(raw).toContain(
+      'reach out to us at <a href="mailto:admin@shop.test"',
+    );
+    expect(raw).not.toContain("mailto:ann@acme.com");
     expect(raw).toContain("Tax (15%)");
     expect(raw).toContain("$200.00"); // subtotal
     expect(raw).toContain("$30.00"); // tax
@@ -887,6 +892,9 @@ describe("sendInvoiceDb", () => {
     expect(raw).toContain("<invoices@yourdomain.com>");
     expect(raw).not.toContain("<img");
     expect(raw).not.toContain("organization administrator");
+    // With no admin email, the contact line names the org instead.
+    expect(raw).not.toContain("mailto:");
+    expect(raw).toContain("reach out to <strong>Org</strong>.");
     expect(raw).not.toContain("Tax (");
     expect(raw).not.toContain("<br>Canada");
     // No number or due date: the ID names it, and it's due upon receipt.

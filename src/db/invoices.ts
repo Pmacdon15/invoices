@@ -680,6 +680,13 @@ export async function sendInvoiceDb(
     ? `<p style="color:#6b7280;font-size:14px;margin-top:16px;" class="text-muted">This invoice was sent by your organization administrator: <strong>${escapeHtml(adminEmail)}</strong></p>`
     : "";
 
+  // Questions go to the organization, never back to the customer's own
+  // address. Without an admin email the sentence names the organization.
+  const contactTo = adminEmail
+    ? `us at <a href="mailto:${escapeHtml(adminEmail)}" style="color:#111827;text-decoration:none;font-weight:600;border-bottom:1px solid #e5e7eb;" class="text-main">${escapeHtml(adminEmail)}</a>`
+    : `<strong>${escapeHtml(orgName)}</strong>`;
+  const contactHtml = `<p style="color:#9ca3af;font-size:14px;margin:0;line-height:1.6">If you have any questions or require further assistance, please don't hesitate to reach out to ${contactTo}.</p>`;
+
   const html = `
 <!DOCTYPE html>
 <html lang="en" xmlns:v="urn:schemas-microsoft-com:vml" xmlns:o="urn:schemas-microsoft-com:office:office">
@@ -839,7 +846,7 @@ export async function sendInvoiceDb(
         </table>
 
         <div style="border-top:1px solid #f3f4f6;padding-top:32px;margin-top:32px" class="border-light">
-           <p style="color:#9ca3af;font-size:14px;margin:0;line-height:1.6">If you have any questions or require further assistance, please don't hesitate to reach out to our support team at <a href="mailto:${escapeHtml(invoice.customer_email)}" style="color:#111827;text-decoration:none;font-weight:600;border-bottom:1px solid #e5e7eb;" class="text-main">${escapeHtml(invoice.customer_email)}</a>.</p>
+           ${contactHtml}
            <p style="color:#111827;font-size:14px;margin:16px 0 0 0;font-weight:700;" class="text-main">Best regards,<br>${escapeHtml(orgName)}</p>
         </div>
       </div>
